@@ -247,18 +247,25 @@ function MoverFact({ label, children, wide }: { label: string; children: ReactNo
 
 /**
  * Real moves, scrolling under the hero: pilots changing corporation and corporations changing
- * alliance, newest first. Every name is a link; hovering pauses the band so it can be clicked.
+ * alliance, one stream in the order they happened, newest first. Every name is a link; hovering
+ * pauses the band so it can be clicked.
  */
 function MoveTicker({ moves, allianceMoves }: { moves: BoardMove[]; allianceMoves: BoardAllianceMove[] }) {
   type Item =
     | { kind: "char"; t: number; key: string; m: BoardMove }
     | { kind: "alli"; t: number; key: string; a: BoardAllianceMove };
+  // No quota per kind: corp joins far outnumber alliance moves, so fixed shares of each made the
+  // band read as a block of pilots followed by a block of older alliance moves. Both lists arrive
+  // newest first and cut off at a limit, so past the older of their two last entries one list may
+  // be missing moves: the band stops there to keep the order true.
+  const floor = Math.max(moves.at(-1)?.start_date ?? 0, allianceMoves.at(-1)?.start_date ?? 0);
   const items: Item[] = [
-    ...moves.slice(0, 14).map((m) => ({ kind: "char" as const, t: m.start_date, key: `c${m.record_id}`, m })),
-    ...allianceMoves
-      .slice(0, 8)
-      .map((a) => ({ kind: "alli" as const, t: a.start_date, key: `a${a.record_id}`, a })),
-  ].sort((x, y) => y.t - x.t);
+    ...moves.map((m) => ({ kind: "char" as const, t: m.start_date, key: `c${m.record_id}`, m })),
+    ...allianceMoves.map((a) => ({ kind: "alli" as const, t: a.start_date, key: `a${a.record_id}`, a })),
+  ]
+    .filter((it) => it.t >= floor)
+    .sort((x, y) => y.t - x.t || x.key.localeCompare(y.key))
+    .slice(0, 22);
   if (items.length < 4)
     return (
       <div className="flex justify-end">
