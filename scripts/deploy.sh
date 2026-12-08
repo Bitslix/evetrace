@@ -37,7 +37,9 @@ log "replacing the worker"
 docker compose up -d --no-deps worker
 
 old=$(docker compose ps -q web)
-if [ -z "$old" ] || docker compose port web 3000 >/dev/null 2>&1; then
+# Prints host:port when published; ":0" (still exit 0) when it is not.
+published=$(docker compose port web 3000 2>/dev/null || true)
+if [ -z "$old" ] || [[ "$published" =~ :[1-9] ]]; then
   log "web: plain restart (no running container, or a published host port)"
   docker compose up -d --no-deps web
   exit 0
