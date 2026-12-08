@@ -25,8 +25,10 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 # --- web build (Next.js standalone output) ----------------------------------------------------
 FROM deps AS web-build
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1 NEXT_STANDALONE=1
-RUN pnpm --filter @evetrace/web build
+ENV NEXT_TELEMETRY_DISABLED=1 NEXT_STANDALONE=1 DATABASE_URL=file:/tmp/build/evetrace.db
+# next build prerenders pages that read the database: give it an empty, migrated one. The real
+# database is mounted at runtime; cached pages refresh from it within minutes.
+RUN pnpm --filter @evetrace/db migrate && pnpm --filter @evetrace/web build
 
 FROM base AS web
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
