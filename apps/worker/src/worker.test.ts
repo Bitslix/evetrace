@@ -76,6 +76,15 @@ describe("applyAffiliations (port of update_characters_by_affiliation_5yr.js)", 
     expect(changes(90000003)[0]?.field).toBe("biomassed");
   });
 
+  it("a character first seen in Doomheim is marked, not reported as biomassed now", () => {
+    ensureEntities(db, "character", [90000005]);
+    db.$client.prepare(`update characters set name = 'Long Gone' where id = ?`).run(90000005);
+    applyAffiliations(ctx, [{ character_id: 90000005, corporation_id: DOOMHEIM_CORP_ID }]);
+    expect(char(90000005).is_biomassed).toBe(1);
+    expect(char(90000005).history_stale).toBe(1);
+    expect(changes(90000005)).toEqual([]);
+  });
+
   it("self-heals a history that doesn't end in the current corp", () => {
     ensureEntities(db, "character", [90000004]);
     applyAffiliations(ctx, [{ character_id: 90000004, corporation_id: 98000001 }]);

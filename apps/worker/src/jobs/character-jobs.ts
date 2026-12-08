@@ -60,7 +60,16 @@ export const characterSweep = defineJob({
   },
 });
 
-/** Replaces update_characters_history.js: pull corp history for characters flagged stale. */
+/** Histories synced per history-sweep run, and the part of them kept for tiers 1–3. */
+const HISTORY_BATCH = 300;
+const HISTORY_BACKLOG = 60;
+
+/**
+ * Replaces update_characters_history.js: pull corp history for characters flagged stale.
+ * Hot movers (tier 0) go first, but a share of every run goes to the other tiers: during a busy
+ * day there are always more hot movers than one run takes, and without that share biomassed and
+ * quiet characters would never get their history.
+ */
 export const historySweep = defineJob({
   type: "history-sweep",
   concurrency: 1,
@@ -68,14 +77,18 @@ export const historySweep = defineJob({
   leaseSeconds: 240,
   async run(_p, ctx) {
     if (!esiReady(ctx)) return;
-    const due = ids(
-      ctx.db.$client
-        .prepare(
-          `select id from characters where history_stale = 1 and name is not null
-           order by priority_tier, last_affiliation_check desc limit 300`,
-        )
-        .all(),
-    );
+    const stale = (where: string, limit: number) =>
+      ids(
+        ctx.db.$client
+          .prepare(
+            `select id from characters where history_stale = 1 and name is not null ${where}
+             order by priority_tier, last_affiliation_check desc limit ?`,
+          )
+          .all(limit),
+      );
+    // Hot movers take what the backlog share leaves; whatever they do not need goes to the backlog.
+    const hot = stale("and priority_tier = 0", HISTORY_BATCH - HISTORY_BACKLOG);
+    const due = [...hot, ...stale("and priority_tier > 0", HISTORY_BATCH - hot.length)];
     let failed = 0;
     await pEach(
       due,

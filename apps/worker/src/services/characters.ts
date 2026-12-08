@@ -54,7 +54,12 @@ function setBiomassed(ctx: JobContext, id: number, row: CharRow | undefined) {
     )
     .run(nowSec(), DOOMHEIM_CORP_ID, id);
   if (changes === 0) return;
-  if (row?.name) logChange(ctx.db, "character", id, "biomassed", row.corporation_id, DOOMHEIM_CORP_ID);
+  // Only a character seen alive (in a corp other than Doomheim) was biomassed now. A freshly
+  // discovered id that is already in Doomheim was deleted at some unknown time before: marked, not
+  // reported, or the biomass list fills with long-gone characters nobody saw leave.
+  const seenAlive = row?.corporation_id != null && row.corporation_id !== DOOMHEIM_CORP_ID;
+  if (row?.name && seenAlive)
+    logChange(ctx.db, "character", id, "biomassed", row.corporation_id, DOOMHEIM_CORP_ID);
   markCorpRecalc(ctx.db, row?.corporation_id);
   markAllianceRecalc(ctx.db, row?.alliance_id);
 }
