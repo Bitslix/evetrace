@@ -42,20 +42,35 @@ export function kv<T>(key: string): { value: T; updatedAt: number } | null {
   return row ? { value: JSON.parse(row.json) as T, updatedAt: row.updated_at } : null;
 }
 
+/** Visitor-triggered fetches that may jump the queue at once; beyond this they wait their turn. */
+const URGENT_CAP = 200;
+const URGENT = 5;
+/** Over the cap: still ahead of scheduled runs (80) and sweep follow-ups (90). */
+const BACKLOG = 50;
+
 /**
  * Ask the worker to fetch an entity now (unknown id opened in the browser).
- * Deduplicated per entity; priority 5 jumps ahead of all sweeps.
+ * Deduplicated per entity: a thousand visits to one corp are still one job. Priority 5 jumps
+ * ahead of all sweeps, but only while fewer than URGENT_CAP such fetches are waiting, so a
+ * script walking random ids cannot push every visitor's fetch to the back.
  */
 export function requestRefresh(kind: Kind, id: number): void {
   const type = `refresh-${kind}`;
   getDb()
     .$client.prepare(
       `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
-       values (?, ?, ?, 5, unixepoch(), 3, unixepoch())
-       on conflict(dedupe_key) do update set priority = min(jobs.priority, 5)`,
+       select ?, ?, ?, case when (
+           select count(*) from jobs
+           where type in ('refresh-character', 'refresh-corporation', 'refresh-alliance') and priority <= ?
+         ) < ? then ? else ? end, unixepoch(), 3, unixepoch()
+       where true
+       on conflict(dedupe_key) do update set priority = min(jobs.priority, excluded.priority)`,
     )
-    .run(type, `${type}:${id}`, JSON.stringify({ id }));
+    .run(type, `${type}:${id}`, JSON.stringify({ id }), URGENT, URGENT_CAP, URGENT, BACKLOG);
 }
+
+/** Pending zKillboard backfills; with more queued, a visit adds none (the live feed still runs). */
+const BACKFILL_CAP = 50;
 
 export { entityExists, ftsQuery, idByName } from "./lookup";
 
@@ -71,7 +86,8 @@ export function requestKillmailBackfill(kind: Kind, id: number): void {
       `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
        select 'killmail-backfill', ?, ?, 6, unixepoch(), 2, unixepoch()
        where not exists (select 1 from kv_cache where key = ? and updated_at > unixepoch() - 86400)
+         and (select count(*) from jobs where type = 'killmail-backfill') < ?
        on conflict(dedupe_key) do nothing`,
     )
-    .run(key, JSON.stringify({ kind, id }), key);
+    .run(key, JSON.stringify({ kind, id }), key, BACKFILL_CAP);
 }
