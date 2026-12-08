@@ -227,8 +227,22 @@ describe("name similarity", () => {
     expect(sim("JQoin Gengod", "Sallaria Gengod", common)).toMatchObject({ kind: "part", value: 0.4 });
   });
 
-  it("does not match short names a letter apart or unrelated names", () => {
-    expect(sim("Py Te", "Py Ta").reason).toBeNull();
+  it("short names one letter apart are a weak hint, a letter series", () => {
+    expect(sim("Py Te", "Py Ta")).toMatchObject({ kind: "short", value: 0.5 });
+    expect(sim("Py Te", "Py To")).toMatchObject({ kind: "short", value: 0.5 });
+    expect(sim("AB1", "AB2")).toMatchObject({ kind: "short", value: 0.5 });
+  });
+
+  it("a short letter series in the same corp is backed by the corp history", () => {
+    const alone = scoreAlt({ ...base, nameA: "Py Te", nameB: "Py Ta" });
+    expect(alone.score).toBe(15);
+    const r = scoreAlt({ ...base, nameA: "Py Te", nameB: "Py Ta", sameCorp: true, birthdayDeltaDays: 0.01 });
+    expect(r.signals.find((s) => s.key === "batch")?.label).toBe("Name and corp history match");
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+
+  it("does not match two-character names or unrelated names", () => {
+    expect(sim("Py", "Pa").reason).toBeNull();
     expect(sim("Py", "Py Te").reason).toBeNull();
     expect(sim("Alice Smith", "Bob Jones").reason).toBeNull();
     expect(sim("Quorks", "Quorks").reason).toBeNull();

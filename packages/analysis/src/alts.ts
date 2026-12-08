@@ -274,7 +274,7 @@ function numbering(parts: string[]): { stem: string; num: number | null; width: 
   return { stem: `${m[1]}#${m[3]}`, num: Number(m[2]), width: (m[2] as string).length };
 }
 
-export type NameMatch = "spelling" | "series" | "suffix" | "swapped" | "typo" | "single" | "part";
+export type NameMatch = "spelling" | "series" | "suffix" | "swapped" | "typo" | "short" | "single" | "part";
 
 export interface NameSimilarity {
   /** 0..1, how much the two names point at one player. */
@@ -287,7 +287,8 @@ export interface NameSimilarity {
  * How much two character names look like one player's: the same name written differently, a
  * numbered series ("Miner 01" / "Miner 02", "689002" / "689006"), an alt suffix ("Bob" / "Bob Alt"),
  * a single name inside a full one ("Quorks" / "Quorks Tadaruwa"), swapped parts or a typo.
- * Short names need an exact pattern: "Py Te" and "Py Ta" are two players more often than not.
+ * Short names one letter apart ("Py Te" / "Py Ta") are a weak hint: often one player's letter
+ * series, as often two players.
  * `common` holds name parts many characters carry ("alexander", "skywalker"): sharing one of those
  * says nothing.
  */
@@ -331,6 +332,9 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
         else if (delta <= 100)
           add(0.75, "series", `numbered series (“${a}” / “${b}”), numbers ${delta} apart`);
         // Further apart is a common word with random numbers ("Raven 463" / "Raven74").
+      } else if (delta > 0 && delta <= 20 && base.length + wide >= 3) {
+        // Too short for a series on its own ("AB1" / "AB2"): a hint once the corp history agrees.
+        add(0.5, "short", `short names one number apart (“${a}” / “${b}”)`);
       }
     }
   }
@@ -359,6 +363,9 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
   const short = Math.min(ca.length, cb.length);
   if (dist > 0 && ((dist === 1 && short >= 5) || (dist === 2 && short >= 12)))
     add(dist === 1 ? 0.75 : 0.5, "typo", `${dist} letter${dist === 1 ? "" : "s"} apart (“${a}” / “${b}”)`);
+  // Short names one letter apart ("Py Te" / "Py Ta" / "Py To"): a series made with letters. Plenty
+  // of unrelated players collide on names this short, so it is a hint for the corp history to back.
+  else if (dist === 1 && short >= 3) add(0.5, "short", `short names one letter apart (“${a}” / “${b}”)`);
 
   // A single name that is one part of a full name: "Quorks" / "Quorks Tadaruwa".
   const [one, full] = pa.length === 1 ? [pa, pb] : pb.length === 1 ? [pb, pa] : [null, null];
@@ -408,6 +415,7 @@ const NAME_KIND: Record<NameMatch, string> = {
   swapped: "The same name parts swapped",
   single: "A single name inside the other",
   typo: "Names a few letters apart",
+  short: "Short names one letter or number apart",
   part: "A shared name part",
 };
 
@@ -582,10 +590,12 @@ export function scoreAlt(f: AltFeatures): AltScore {
   // together, the same player corp or corp moves within minutes. Each alone has innocent
   // explanations; together they describe one player rolling and moving a set of characters, which
   // friends do not. The strongest part counts, a second one adds 10.
-  // A name that is only alike (written differently, parts swapped, a single name inside a full one)
+  // A name that is only alike (written differently, parts swapped, a single name inside a full one,
+  // short names one letter apart)
   // needs the corp history to back it up: shared corps or moves, not the creation date alone.
   const strongName = n.value >= 0.9;
-  const alikeName = n.kind === "spelling" || n.kind === "swapped" || n.kind === "single";
+  const alikeName =
+    n.kind === "spelling" || n.kind === "swapped" || n.kind === "single" || n.kind === "short";
   if (n.kind && (strongName || alikeName)) {
     const moves = f.syncEvents.filter((e) => e.joinTight || e.leaveTight).length;
     const together = Boolean(f.sameCorp) || (f.career?.togetherDays ?? 0) >= 1;

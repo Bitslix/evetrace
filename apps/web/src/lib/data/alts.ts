@@ -423,6 +423,12 @@ function nameLookalikes(id: number, name: string | null): number[] {
   const words = parts.filter((t) => !/^\d+$/.test(t) && !/^[ivx]+$/i.test(t));
   if (words.length && words.length < parts.length) queries.add(words.map(term).join(" "));
   if (parts.length > 1 && parts.join("").length >= 4) queries.add(term(parts.join("")));
+  // Short names with another last letter ("Py Te" → "Py Ta", "Py To"): each part on its own, and a
+  // short single name without its last letter ("Quor" → "Quo…").
+  if (parts.join("").length < 8) {
+    if (parts.length > 1) for (const t of parts) queries.add(`"${t.replace(/"/g, "")}"`);
+    else if ((parts[0] as string).length >= 4) queries.add(term((parts[0] as string).slice(0, -1)));
+  }
   for (const t of parts) {
     if (t.length >= 4 && !/\d/.test(t)) queries.add(term(t));
     const m = t.match(/^(.*?)(\d+)$/);
