@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 
 const render = (typeId: number) => `https://images.evetech.net/types/${typeId}/render?size=1024`;
 
-/** A ship render as a photograph tile, dimmed so the bright nebula backdrops sit back. */
+/** A ship or station render as a photograph tile, dimmed so the bright nebula backdrops sit back. */
 export function Photo({
   typeId,
   alt,

@@ -90,9 +90,9 @@ async function Hero() {
             </p>
           </div>
           <Photo
-            typeId={671}
-            alt="Erebus-class titan"
-            caption="Erebus titan"
+            typeId={34325}
+            alt="Sisters of EVE logistics station"
+            caption="Sisters of EVE station"
             className="aspect-[16/9] lg:aspect-auto lg:min-h-[clamp(16rem,30cqi,40rem)] lg:flex-1"
             priority
             index={2}
