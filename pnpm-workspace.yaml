@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+onlyBuiltDependencies:
+  - better-sqlite3
+  - esbuild
+  - sharp
+  - "@biomejs/biome"
+  - "@tailwindcss/oxide"
+  - unrs-resolver

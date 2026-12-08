@@ -1,0 +1,29 @@
+{
+  "name": "@evetrace/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/index.ts",
+    "start": "tsx src/index.ts",
+    "cli": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@evetrace/analysis": "workspace:*",
+    "@evetrace/db": "workspace:*",
+    "@evetrace/esi": "workspace:*",
+    "@evetrace/shared": "workspace:*",
+    "croner": "^9.1.0",
+    "drizzle-orm": "^0.44.0",
+    "tsx": "^4.20.0",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/yauzl": "^3.4.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

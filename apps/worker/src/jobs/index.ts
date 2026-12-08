@@ -1,0 +1,49 @@
+import { bazaarSync } from "./bazaar-sync";
+import { affiliationSweep, characterSweep, historySweep, refreshCharacterJob } from "./character-jobs";
+import { detectCorpEvents } from "./corp-events";
+import { dbMaintenance } from "./db-maintenance";
+import {
+  allianceSweep,
+  corporationSweep,
+  recalcAggregates,
+  refreshAllianceJob,
+  refreshCorporationJob,
+} from "./entity-jobs";
+import esiStatus from "./esi-status";
+import { killmailBackfill } from "./killmail-backfill";
+import killmailFeed from "./killmail-feed";
+import { buildStats, buildToplists, discoverNewCharacters, snapshotDaily } from "./periodic-jobs";
+import sdeImport from "./sde-import";
+import syncAllianceList from "./sync-alliance-list";
+import type { JobDefinition } from "./types";
+
+/** Every job type the worker knows. Order = claim order in the runner loop. */
+// biome-ignore lint/suspicious/noExplicitAny: heterogeneous payload types
+export const jobs: JobDefinition<any>[] = [
+  // on-demand (web / seed), high priority
+  refreshCharacterJob,
+  refreshCorporationJob,
+  refreshAllianceJob,
+  killmailBackfill,
+  // ingestion
+  esiStatus,
+  killmailFeed,
+  affiliationSweep,
+  characterSweep,
+  historySweep,
+  corporationSweep,
+  allianceSweep,
+  syncAllianceList,
+  discoverNewCharacters,
+  // derived data
+  recalcAggregates,
+  snapshotDaily,
+  buildToplists,
+  buildStats,
+  detectCorpEvents,
+  bazaarSync,
+  sdeImport,
+  dbMaintenance,
+];
+
+export const jobsByType = new Map(jobs.map((j) => [j.type, j]));

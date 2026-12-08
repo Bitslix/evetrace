@@ -1,0 +1,1 @@
+CREATE INDEX `cch_start_idx` ON `char_corp_history` (`start_date`);

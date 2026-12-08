@@ -1,0 +1,209 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { CSSProperties } from "react";
+import { EntityLink } from "@/components/entity/entity-link";
+import { Photo } from "@/components/photo";
+import { PAGE_COPY } from "@/lib/page-copy";
+import { pageMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = pageMetadata({
+  title: "About",
+  description:
+    "Why EvETrace exists: a modern take on EVE Who by a pilot who has used it since 2013, with more detail on every capsuleer, corporation and alliance.",
+  path: PAGE_COPY.about.path,
+});
+
+const i = (n: number) => ({ "--i": n }) as CSSProperties;
+
+const FACTS = [
+  { value: "2013", label: "My first EVE Who lookup", color: "var(--sec-10)" },
+  { value: "4", label: "Pilots side by side in Compare", color: "var(--sec-08)" },
+  { value: "UTC", label: "Activity by hour, with a time zone estimate", color: "var(--sec-05)" },
+  { value: "/pilot", label: "Old EVE Who links still find their way", color: "var(--sec-03)" },
+];
+
+const FEATURES = [
+  {
+    title: "Timelines",
+    text: "Corporations, alliances, security status and killmail density on one zoomable axis, so a career reads at a glance.",
+  },
+  {
+    title: "Possible alts",
+    text: "Candidates from public data with an explained score: you see which signals added how many points. Hints, never proof.",
+  },
+  {
+    title: "Network",
+    text: "Who a pilot flies with, who they shoot at, and which alt candidates keep turning up in the same places.",
+  },
+  {
+    title: "Corporation flows",
+    text: "Where members came from and where they went, member counts over time and detected mass movements.",
+  },
+  {
+    title: "Activity",
+    text: "A heatmap of killmail hours in EVE time, so you know when a pilot or a corp is actually online.",
+  },
+  {
+    title: "Compare",
+    text: "Up to four characters on one shared time axis: pair signals, shared corporations, shared killmails, active hours.",
+  },
+];
+
+export default function AboutPage() {
+  return (
+    <div className="flex flex-col gap-board">
+      {/* statement and photograph */}
+      <section aria-labelledby="about-title" className="grid gap-board lg:grid-cols-12">
+        <div
+          className="rise flex flex-col justify-between gap-8 rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-7"
+          style={i(0)}
+        >
+          <h1 id="about-title" className="display text-[clamp(2.5rem,4.3cqi,7.5rem)]">
+            An old friend, <br />
+            <span className="text-primary">rebuilt.</span>
+          </h1>
+          <p className="max-w-[48ch] text-[clamp(1.25rem,1.7cqi,2rem)] leading-snug">
+            EvETrace is a modern background check for New Eden, built by a pilot who has relied on EVE Who for
+            more than a decade.
+          </p>
+        </div>
+        <Photo
+          typeId={11567}
+          alt="Avatar-class titan"
+          caption="Avatar titan"
+          className="aspect-[16/10] lg:col-span-5 lg:aspect-auto lg:min-h-[clamp(18rem,28cqi,36rem)]"
+          priority
+          index={1}
+        />
+      </section>
+
+      {/* the story, with a few figures beside it */}
+      <section
+        id="story"
+        aria-labelledby="story-title"
+        className="grid scroll-mt-6 gap-board lg:grid-cols-12"
+      >
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-7" style={i(2)}>
+          <h2 id="story-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
+            The story
+          </h2>
+          <div className="mt-6 max-w-[64ch] space-y-4 text-lg text-muted-foreground">
+            <p>
+              I have known <span className="text-foreground">EVE Who</span> since 2013. Back then it was the
+              first tab I opened whenever a new name showed up in local, in a recruitment channel or on a
+              killmail: who is this, where have they been, who do they fly with? For years it answered those
+              questions quickly and reliably, and I am genuinely grateful it exists.
+            </p>
+            <p>
+              New Eden has changed a lot since then, and so have the questions I ask. EVE Who has aged
+              gracefully, but it no longer shows me everything I need when I vet an applicant or try to read a
+              corporation: how a career unfolded over time, when someone is actually active, who keeps showing
+              up next to them, and which other names might belong to the same player.
+            </p>
+            <p>
+              So I built the tool I kept wishing for. EvETrace keeps what made EVE Who great (fast lookups,
+              complete employment histories, simple links) and adds a lot more information and detail on top,
+              in an interface that feels at home on today’s screens. If you are coming from EVE Who, your old
+              bookmarks and links should still take you to the right place.
+            </p>
+            <p className="text-foreground">Fly safe, o7</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-board lg:col-span-5">
+          {FACTS.map((f, n) => (
+            <div
+              key={f.label}
+              className="rise flex min-h-[clamp(7rem,9cqi,12rem)] flex-col justify-end gap-2 rounded-lg p-[clamp(0.75rem,1.2cqi,1.5rem)] text-[#0b0d10]"
+              style={{ ...i(n + 3), backgroundColor: f.color }}
+            >
+              <div className="text-[clamp(1.75rem,2.6cqi,3.5rem)] leading-none font-medium tracking-tight">
+                {f.value}
+              </div>
+              <div className="text-sm leading-snug font-medium">{f.label}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* what EvETrace adds */}
+      <section id="different" aria-labelledby="different-title" className="scroll-mt-6 space-y-[var(--gap)]">
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)]" style={i(7)}>
+          <h2 id="different-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
+            What’s new here
+          </h2>
+          <p className="mt-4 max-w-[64ch] text-lg text-muted-foreground">
+            Every dossier still starts with the employment history. Around it, EvETrace adds the context
+            recruiters and intel folks usually piece together by hand.
+          </p>
+        </div>
+        <ul className="grid gap-board sm:grid-cols-2 lg:grid-cols-3">
+          {FEATURES.map((f, n) => (
+            <li
+              key={f.title}
+              className="rise flex flex-col gap-3 rounded-lg bg-card p-[clamp(1rem,1.4cqi,2rem)]"
+              style={i(n + 8)}
+            >
+              <h3 className="text-xl font-medium">{f.title}</h3>
+              <p className="text-muted-foreground">{f.text}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* credits and a way back in */}
+      <section
+        id="credits"
+        aria-labelledby="credits-title"
+        className="grid scroll-mt-6 gap-board lg:grid-cols-12"
+      >
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-8" style={i(14)}>
+          <h2 id="credits-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
+            Thanks
+          </h2>
+          <div className="mt-6 max-w-[64ch] space-y-4 text-lg text-muted-foreground">
+            <p>
+              To <span className="text-foreground">Squizz Caphinator</span> for EVE Who and{" "}
+              <a href="https://zkillboard.com" className="text-foreground underline-offset-2 hover:underline">
+                zKillboard
+              </a>
+              , which set the standard for this kind of tool and still provide the killmails EvETrace learns
+              from.
+            </p>
+            <p>
+              To Fenris Creations (formerly CCP Games) for the{" "}
+              <a
+                href="https://esi.evetech.net/ui/"
+                className="text-foreground underline-offset-2 hover:underline"
+              >
+                EVE Swagger Interface
+              </a>{" "}
+              and the image server, and to everyone who keeps New Eden interesting enough to look people up.
+            </p>
+            <p>
+              EvETrace is a fan project, run by{" "}
+              <EntityLink
+                kind="corporation"
+                id={98850534}
+                name="Bitslix Inc."
+                ticker="BLX-I"
+                size={20}
+                className="text-foreground"
+              />
+              . Ideas, bugs or a pilot that looks wrong? Send an EVE mail to the corporation.
+            </p>
+          </div>
+        </div>
+        <Link
+          href="/"
+          className="rise group flex min-h-[clamp(12rem,16cqi,20rem)] flex-col justify-between gap-6 rounded-lg bg-primary p-[clamp(1.25rem,2.2cqi,3rem)] text-primary-foreground lg:col-span-4"
+          style={i(15)}
+        >
+          <span className="text-lg font-medium">Ready when you are</span>
+          <span className="display text-[clamp(2rem,3cqi,4.5rem)] transition-transform duration-300 group-hover:translate-x-1">
+            Look someone up →
+          </span>
+        </Link>
+      </section>
+    </div>
+  );
+}

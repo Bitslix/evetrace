@@ -1,0 +1,33 @@
+# Web + worker sharing one SQLite database on a named volume.
+#   cp .env.example .env   # set USER_AGENT (ESI requires a contact) and SITE_URL=https://evetrace.app
+#   docker compose up -d --build
+#   docker compose exec -w /app worker pnpm worker seed --corp 98819796   # optional: fill quickly
+services:
+  worker:
+    build: { context: ., target: worker }
+    env_file: .env
+    environment:
+      DATABASE_URL: file:/data/evetrace.db
+      NODE_ENV: production
+    volumes:
+      - evetrace-data:/data
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  web:
+    build: { context: ., target: web }
+    env_file: .env
+    environment:
+      DATABASE_URL: file:/data/evetrace.db
+      NODE_ENV: production
+    volumes:
+      - evetrace-data:/data
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      - worker
+    restart: unless-stopped
+
+volumes:
+  evetrace-data:

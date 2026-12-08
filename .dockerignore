@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/.turbo
+**/test-results
+**/playwright-report
+**/blob-report
+data
+.env
+.git
+.agents
+*.log

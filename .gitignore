@@ -1,0 +1,38 @@
+# Dependencies and build output
+node_modules/
+.next/
+dist/
+.turbo/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment: only .env.example is committed
+.env
+.env.local
+.env.*.local
+
+# Local database and SDE download (the worker creates and fills them)
+data/*.db
+data/*.db-*
+data/sde/
+
+# Playwright
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/blob-report/
+
+# Local AI tooling (skills, design-inspector state and screenshots)
+.agents/
+.taste-skill/
+.claude/
+
+# Logs, OS and editor files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

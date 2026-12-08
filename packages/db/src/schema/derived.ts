@@ -1,0 +1,108 @@
+import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+const ts = (name: string) => integer(name, { mode: "timestamp" });
+
+/** Killmail activity per character by UTC weekday (0 = Sunday) and hour. */
+export const activityHourly = sqliteTable(
+  "activity_hourly",
+  {
+    characterId: integer("character_id").notNull(),
+    weekday: integer("weekday").notNull(),
+    hour: integer("hour").notNull(),
+    kills: integer("kills").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.characterId, t.weekday, t.hour] })],
+);
+
+/** Killmail activity per character per month (YYYY-MM). */
+export const activityMonthly = sqliteTable(
+  "activity_monthly",
+  {
+    characterId: integer("character_id").notNull(),
+    month: text("month").notNull(),
+    kills: integer("kills").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    iskDestroyed: real("isk_destroyed").notNull().default(0),
+    iskLost: real("isk_lost").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.characterId, t.month] })],
+);
+
+/** How often two characters appeared on the same side of a killmail (charA < charB). */
+export const copilotPairs = sqliteTable(
+  "copilot_pairs",
+  {
+    charA: integer("char_a").notNull(),
+    charB: integer("char_b").notNull(),
+    sharedKills: integer("shared_kills").notNull().default(0),
+    firstSeen: ts("first_seen").notNull(),
+    lastSeen: ts("last_seen").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.charA, t.charB] }), index("copilot_b_idx").on(t.charB)],
+);
+
+/** Cached alt-detection results; signals_json holds the per-signal breakdown shown in the UI. */
+export const altCandidates = sqliteTable(
+  "alt_candidates",
+  {
+    characterId: integer("character_id").notNull(),
+    candidateId: integer("candidate_id").notNull(),
+    score: real("score").notNull(),
+    signalsJson: text("signals_json").notNull(),
+    computedAt: ts("computed_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.characterId, t.candidateId] }),
+    index("alt_score_idx").on(t.characterId, t.score),
+  ],
+);
+
+/** Detected corp-level events (mass exodus, mass join, CEO change, alliance switch). */
+export const corpEvents = sqliteTable(
+  "corp_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    corporationId: integer("corporation_id").notNull(),
+    type: text("type", { enum: ["mass_exodus", "mass_join", "ceo_change", "alliance_switch"] }).notNull(),
+    occurredAt: ts("occurred_at").notNull(),
+    detailsJson: text("details_json").notNull(),
+  },
+  (t) => [index("corp_events_corp_idx").on(t.corporationId, t.occurredAt)],
+);
+
+/** Precomputed blobs (top lists, stats) – replaces the Redis keys of the old site. */
+export const kvCache = sqliteTable("kv_cache", {
+  key: text("key").primaryKey(),
+  json: text("json").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+/**
+ * Threads in the official forum's Character Bazaar. A sale thread is posted by the character being
+ * sold, so the author is the character. Only an indication of a transfer: the forum is not
+ * authoritative and private transfers never show up here.
+ */
+export const bazaarListings = sqliteTable(
+  "bazaar_listings",
+  {
+    topicId: integer("topic_id").primaryKey(),
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    /** Forum display name of the thread's author (= the character for sale threads). */
+    authorName: text("author_name").notNull(),
+    /** Resolved through ESI /universe/ids/; null until resolved or when the name is unknown. */
+    characterId: integer("character_id"),
+    /** wts = selling, wtb = buying (author is the buyer), other = anything else. */
+    kind: text("kind").notNull(),
+    /** Title says sold. */
+    sold: integer("sold", { mode: "boolean" }).notNull().default(false),
+    closed: integer("closed", { mode: "boolean" }).notNull().default(false),
+    postsCount: integer("posts_count").notNull().default(0),
+    createdAt: ts("created_at").notNull(),
+    lastPostedAt: ts("last_posted_at"),
+    fetchedAt: ts("fetched_at").notNull(),
+    resolvedAt: ts("resolved_at"),
+  },
+  (t) => [index("bazaar_character_idx").on(t.characterId, t.createdAt)],
+);

@@ -1,0 +1,69 @@
+import { describe, expect, it, vi } from "vitest";
+import { EsiClient, EsiThrottledError } from "./client";
+
+function mockFetch(responses: Array<{ status: number; body?: unknown; headers?: Record<string, string> }>) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fn = vi.fn(async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    const r = responses.shift() ?? { status: 500 };
+    return new Response(r.body === undefined ? null : JSON.stringify(r.body), {
+      status: r.status,
+      headers: r.headers,
+    });
+  });
+  return { fn: fn as unknown as typeof fetch, calls };
+}
+
+describe("EsiClient", () => {
+  it("returns data and stores the ETag, then sends If-None-Match and reports 304", async () => {
+    const store = new Map<string, string>();
+    const { fn, calls } = mockFetch([
+      { status: 200, body: [1, 2, 3], headers: { etag: '"abc"' } },
+      { status: 304 },
+    ]);
+    const esi = new EsiClient({
+      userAgent: "test",
+      fetchImpl: fn,
+      etagStore: { get: (u) => store.get(u), set: (u, e) => void store.set(u, e) },
+    });
+
+    const first = await esi.alliances();
+    expect(first.ok && first.data).toEqual([1, 2, 3]);
+    expect(store.size).toBe(1);
+
+    const second = await esi.alliances();
+    expect(second.ok).toBe(false);
+    expect(!second.ok && second.notModified).toBe(true);
+    const sent = (i: number) => (calls[i]?.init.headers ?? {}) as Record<string, string>;
+    expect(sent(1)["If-None-Match"]).toBe('"abc"');
+    expect(sent(0)["User-Agent"]).toBe("test");
+  });
+
+  it("throws EsiThrottledError on 420 and pauses further requests", async () => {
+    const { fn } = mockFetch([{ status: 420, headers: { "retry-after": "30" } }]);
+    const esi = new EsiClient({ userAgent: "t", fetchImpl: fn });
+    await expect(esi.status()).rejects.toBeInstanceOf(EsiThrottledError);
+    expect(esi.pauseRemainingMs).toBeGreaterThan(25_000);
+  });
+
+  it("pauses when the error budget runs low", async () => {
+    const { fn } = mockFetch([
+      {
+        status: 200,
+        body: {},
+        headers: { "x-esi-error-limit-remain": "5", "x-esi-error-limit-reset": "20" },
+      },
+    ]);
+    const esi = new EsiClient({ userAgent: "t", fetchImpl: fn });
+    await esi.status();
+    expect(esi.pauseRemainingMs).toBeGreaterThan(15_000);
+  });
+
+  it("maps 404 to a non-ok result instead of throwing", async () => {
+    const { fn } = mockFetch([{ status: 404, body: { error: "not found" } }]);
+    const esi = new EsiClient({ userAgent: "t", fetchImpl: fn });
+    const r = await esi.character(1);
+    expect(r.ok).toBe(false);
+    expect(r.status).toBe(404);
+  });
+});
