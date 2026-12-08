@@ -435,6 +435,16 @@ The smoke tests use your local Chrome and pick ids from the existing data. Witho
 `pnpm --filter @evetrace/web exec playwright install chromium` and start them with an empty
 `E2E_BROWSER_CHANNEL=`. To test another instance: `E2E_BASE_URL=https://… pnpm --filter @evetrace/web e2e`.
 
+## Contributing
+
+Forks, self-hosted instances and contributions are all welcome.
+
+- **Features and fixes** – open an issue to talk an idea through, or send a pull request. New analysis, data
+  sources and better heuristics are especially welcome.
+- **Design is fixed** – the look, theme and page structure of EvETrace stay as they are. Pull requests add to
+  the site within that design rather than redesigning it. Your own fork is, of course, yours to change.
+- Before opening a pull request, run `pnpm typecheck && pnpm lint && pnpm test`.
+
 ## Credits
 
 - Squizz Caphinator for EVE Who and [zKillboard](https://zkillboard.com), which set the standard for this kind of

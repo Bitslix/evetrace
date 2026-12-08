@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import { EntityLink } from "@/components/entity/entity-link";
 import { Photo } from "@/components/photo";
 import { PAGE_COPY } from "@/lib/page-copy";
+import { REPO_URL } from "@/lib/repo";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = pageMetadata({
@@ -91,6 +92,24 @@ const FEATURES = [
   {
     title: "Compare",
     text: "Up to four characters on one shared time axis: pair signals, shared corporations, shared killmails, active hours.",
+  },
+];
+
+const OPEN = [
+  {
+    title: "Fork it",
+    color: "var(--sec-10)",
+    text: "Copy the repository and make it yours. The MIT license allows private and commercial use, as long as the license notice stays in.",
+  },
+  {
+    title: "Host it",
+    color: "var(--sec-07)",
+    text: "Run your own instance for your corporation or alliance: Docker Compose or plain Node, one SQLite file, and a step-by-step guide in the README.",
+  },
+  {
+    title: "Build on it",
+    color: "var(--sec-04)",
+    text: "New features, fixes and sharper analysis are very welcome. Open an issue to talk an idea through, or send a pull request.",
   },
 ];
 
@@ -237,13 +256,56 @@ export default function AboutPage() {
         </ul>
       </section>
 
+      {/* open source: forks, self-hosting, contributions */}
+      <section
+        id="open-source"
+        aria-labelledby="open-source-title"
+        className="grid scroll-mt-6 gap-board lg:grid-cols-12"
+      >
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-8" style={i(19)}>
+          <h2 id="open-source-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
+            Open source
+          </h2>
+          <p className="mt-4 max-w-[64ch] text-lg text-muted-foreground">
+            EvETrace is open source under the MIT license. The whole thing is public: the web app, the worker
+            that collects the data, and the analysis behind alts, wars and recruitment.
+          </p>
+          <ul className="mt-8 grid gap-x-10 gap-y-6 sm:grid-cols-3">
+            {OPEN.map((o) => (
+              <li key={o.title} className="flex flex-col gap-2">
+                <span aria-hidden className="h-1.5 w-12 rounded-full" style={{ backgroundColor: o.color }} />
+                <h3 className="text-xl font-medium">{o.title}</h3>
+                <p className="text-muted-foreground">{o.text}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-8 max-w-[64ch] rounded-md bg-muted px-4 py-3 text-muted-foreground">
+            <span className="font-medium text-foreground">One house rule for contributions:</span> the design,
+            theme and page structure are fixed. Pull requests add features within that look rather than
+            redesigning it. Your own fork is yours to shape however you like.
+          </p>
+        </div>
+        <a
+          href={REPO_URL}
+          target="_blank"
+          rel="noopener"
+          className="rise group flex min-h-[clamp(12rem,16cqi,20rem)] flex-col justify-between gap-6 rounded-lg p-[clamp(1.25rem,2.2cqi,3rem)] text-[#0b0d10] lg:col-span-4"
+          style={{ ...i(20), backgroundColor: "var(--sec-10)" }}
+        >
+          <span className="text-lg font-medium">Bitslix/evetrace · MIT</span>
+          <span className="display text-[clamp(2rem,3cqi,4.5rem)] transition-transform duration-300 group-hover:translate-x-1">
+            Source on GitHub →
+          </span>
+        </a>
+      </section>
+
       {/* credits and a way back in */}
       <section
         id="credits"
         aria-labelledby="credits-title"
         className="grid scroll-mt-6 gap-board lg:grid-cols-12"
       >
-        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-8" style={i(19)}>
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-8" style={i(21)}>
           <h2 id="credits-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
             Thanks
           </h2>
@@ -277,14 +339,18 @@ export default function AboutPage() {
                 size={20}
                 className="text-foreground"
               />
-              . Ideas, bugs or a pilot that looks wrong? Send an EVE mail to the corporation.
+              . Ideas, bugs or a pilot that looks wrong? Open an issue on{" "}
+              <a href={REPO_URL} className="text-foreground underline-offset-2 hover:underline">
+                GitHub
+              </a>{" "}
+              or send an EVE mail to the corporation.
             </p>
           </div>
         </div>
         <Link
           href="/"
           className="rise group flex min-h-[clamp(12rem,16cqi,20rem)] flex-col justify-between gap-6 rounded-lg bg-primary p-[clamp(1.25rem,2.2cqi,3rem)] text-primary-foreground lg:col-span-4"
-          style={i(20)}
+          style={i(22)}
         >
           <span className="text-lg font-medium">Ready when you are</span>
           <span className="display text-[clamp(2rem,3cqi,4.5rem)] transition-transform duration-300 group-hover:translate-x-1">
