@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Bitslix/evetrace/security/advisories/new
+    about: Please report security issues privately instead of opening a public issue.
+  - name: Self-hosting guide
+    url: https://github.com/Bitslix/evetrace#self-hosting
+    about: Setup, configuration, Docker and reverse proxy – check the README before asking.
+  - name: About EvETrace
+    url: https://evetrace.app/about
+    about: What EvETrace is, where its data comes from and how to reach Bitslix in game.

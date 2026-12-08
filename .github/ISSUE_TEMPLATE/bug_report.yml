@@ -1,0 +1,100 @@
+name: Bug report
+description: Something on EvETrace is broken, crashes or behaves unexpectedly.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+        If a **pilot, corporation or alliance shows wrong data** (history, alts, wars, activity), please use the
+        **Wrong or missing data** template instead.
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - evetrace.app (the public site)
+        - My self-hosted instance (Docker)
+        - My self-hosted instance (without Docker)
+        - Local development
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Character page
+        - Corporation page
+        - Alliance page
+        - Compare
+        - Search
+        - Moves / rankings / stats
+        - API / EVE Who–compatible URLs
+        - Worker / data sync
+        - Docker / deployment
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: url
+    attributes:
+      label: URL
+      description: The page or API URL where the problem shows up, if any.
+      placeholder: https://evetrace.app/character/...
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem. Screenshots help a lot.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click on ...
+        3. See ...
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: Firefox 140 on Windows 11
+
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit (self-hosted only)
+      description: Output of `git rev-parse --short HEAD` or the image tag you run.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant output from the browser console, the web server or the worker. Remove any secrets first.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues and this has not been reported yet.
+          required: true

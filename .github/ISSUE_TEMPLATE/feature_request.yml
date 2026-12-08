@@ -1,0 +1,69 @@
+name: Feature request
+description: Suggest a new feature, analysis, data source or improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome – new analysis, data sources and better heuristics especially.
+        Please note that the **look, theme and page structure of EvETrace are fixed**. Features are added
+        within that design rather than redesigning it.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Character page
+        - Corporation page
+        - Alliance page
+        - Alt detection / heuristics
+        - Compare
+        - Search
+        - Moves / rankings / stats
+        - API
+        - Worker / data sources
+        - Self-hosting / Docker
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: What are you trying to find out or do that EvETrace does not help with today?
+      placeholder: When I check a recruit, I can't see ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Your idea
+      description: How should it work? Mockups or examples from other tools are welcome.
+    validations:
+      required: true
+
+  - type: textarea
+    id: data
+    attributes:
+      label: Data source
+      description: Which public data would this need (ESI endpoint, zKillboard, SDE, forums ...)? Leave empty if you are not sure.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other ways to solve it, or tools that already do it.
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I searched the existing issues and this has not been suggested yet.
+          required: true
+        - label: I would like to work on this myself and send a pull request.

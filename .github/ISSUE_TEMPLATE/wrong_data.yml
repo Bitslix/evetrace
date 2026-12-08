@@ -1,0 +1,80 @@
+name: Wrong or missing data
+description: A pilot, corporation or alliance looks wrong – history, alts, wars, activity or anything else.
+title: "[Data]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        EvETrace builds everything from public data (ESI, zKillboard, the EVE forums and the SDE).
+        Some data takes time to sync, and some of it is only an estimate. Two things to keep in mind:
+
+        - **Alt matches and character transfer hints are indications, not proof.** Each match shows which
+          signals scored how many points. Reports are still welcome when a match is clearly nonsense – they
+          help tune the heuristics.
+        - **Fresh changes** (corp joins, new killmails) can take a while to show up.
+
+  - type: dropdown
+    id: entity
+    attributes:
+      label: What kind of entity?
+      options:
+        - Character
+        - Corporation
+        - Alliance
+    validations:
+      required: true
+
+  - type: input
+    id: url
+    attributes:
+      label: EvETrace URL
+      description: Link to the page that shows the wrong data.
+      placeholder: https://evetrace.app/character/...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: section
+    attributes:
+      label: Which part is wrong?
+      multiple: true
+      options:
+        - Corporation / alliance history
+        - Timeline
+        - Possible alts
+        - Network
+        - Activity / time zone
+        - Wars
+        - Members / flows / mass movements
+        - Recruitment
+        - Character sale / transfer hint
+        - Age, security status or other basic info
+        - Missing entirely
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong?
+      description: What does EvETrace show?
+    validations:
+      required: true
+
+  - type: textarea
+    id: correct
+    attributes:
+      label: What would be correct?
+      description: What should it show instead, and how do you know? A link to zKillboard, the in-game info or a forum post helps.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues and this has not been reported yet.
+          required: true
