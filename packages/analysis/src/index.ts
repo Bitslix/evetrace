@@ -6,4 +6,5 @@ export * from "./hopper";
 export * from "./ownership";
 export * from "./recruitment";
 export * from "./series";
+export * from "./skill-floor";
 export * from "./wars";

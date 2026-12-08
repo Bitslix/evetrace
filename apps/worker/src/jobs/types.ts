@@ -21,3 +21,17 @@ export interface JobDefinition<P = Record<string, unknown>> {
 export function defineJob<P = Record<string, unknown>>(def: JobDefinition<P>): JobDefinition<P> {
   return def;
 }
+
+/**
+ * Thrown by a job that cannot run yet (it waits for another job): the runner puts it back after
+ * `retryAfterMs` without counting the attempt, the same as for a rate limit.
+ */
+export class JobDeferredError extends Error {
+  constructor(
+    public readonly retryAfterMs: number,
+    reason = "deferred",
+  ) {
+    super(reason);
+    this.name = "JobDeferredError";
+  }
+}

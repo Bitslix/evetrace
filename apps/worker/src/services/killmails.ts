@@ -30,6 +30,8 @@ export function ingestKillmail(
   const time = toSec(km.killmail_time);
   const value = zkb.totalValue ?? 0;
   const participants = [km.victim, ...km.attackers];
+  const fitted = fittedTypeIds(km);
+  const victimFit = encodeFit(fitted);
 
   const { characters: newCharacters } = ensureAffiliations(
     db,
@@ -44,8 +46,8 @@ export function ingestKillmail(
     const r = c
       .prepare(
         `insert into killmails (id, hash, time, solar_system_id, victim_ship_type_id, total_value, is_npc, is_solo,
-           attacker_count, war_id, aggregated)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1) on conflict(id) do nothing`,
+           attacker_count, war_id, victim_fit, aggregated)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1) on conflict(id) do nothing`,
       )
       .run(
         km.killmail_id,
@@ -58,8 +60,16 @@ export function ingestKillmail(
         zkb.solo ? 1 : 0,
         km.attackers.length,
         km.war_id ?? null,
+        victimFit,
       );
-    if (r.changes === 0) return false;
+    if (r.changes === 0) {
+      // Known killmail (backfill, feed replay): fill in the fit if it was stored before fits were.
+      c.prepare("update killmails set victim_fit = ? where id = ? and victim_fit is null").run(
+        victimFit,
+        km.killmail_id,
+      );
+      return false;
+    }
 
     const part = c.prepare(
       `insert into killmail_participants (killmail_id, slot, character_id, corporation_id, alliance_id, faction_id,
@@ -117,11 +127,7 @@ export function ingestKillmail(
     }
 
     // Omega evidence: ship and weapon of every pilot, plus the victim's fitted modules.
-    if (victimId)
-      noteOmegaEvidence(db, victimId, time, km.killmail_id, [
-        km.victim.ship_type_id,
-        ...(km.victim.items ?? []).filter((i) => isFittedFlag(i.flag)).map((i) => i.item_type_id),
-      ]);
+    if (victimId) noteOmegaEvidence(db, victimId, time, km.killmail_id, [km.victim.ship_type_id, ...fitted]);
     for (const a of km.attackers)
       if (a.character_id)
         noteOmegaEvidence(db, a.character_id, time, km.killmail_id, [a.ship_type_id, a.weapon_type_id]);
@@ -141,3 +147,20 @@ export function ingestKillmail(
 
   return { inserted, newCharacters };
 }
+
+/** Distinct type ids fitted on the victim (cargo, drone bay etc. excluded), sorted. */
+export function fittedTypeIds(km: Pick<EsiKillmail, "victim">): number[] {
+  const ids = new Set((km.victim.items ?? []).filter((i) => isFittedFlag(i.flag)).map((i) => i.item_type_id));
+  return [...ids].sort((a, b) => a - b);
+}
+
+/** `killmails.victim_fit` value: comma separated type ids, '' for an empty fit. */
+export const encodeFit = (typeIds: number[]) => typeIds.join(",");
+
+export const decodeFit = (fit: string | null): number[] =>
+  fit
+    ? fit
+        .split(",")
+        .map(Number)
+        .filter((n) => n > 0)
+    : [];

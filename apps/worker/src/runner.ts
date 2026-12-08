@@ -3,7 +3,7 @@ import { EsiThrottledError } from "@evetrace/esi";
 import { Cron } from "croner";
 import { sql } from "drizzle-orm";
 import type { JobContext } from "./context";
-import type { JobDefinition } from "./jobs/types";
+import { JobDeferredError, type JobDefinition } from "./jobs/types";
 import { HostThrottledError } from "./lib/host-gate";
 import { kvSet } from "./lib/kv";
 import type { ClaimedJob } from "./queue";
@@ -149,8 +149,12 @@ export class Runner {
       this.avgMs.set(def.type, prev === undefined ? ms : prev * 0.8 + ms * 0.2);
       this.recordRun(def.type, started, "ok");
     } catch (err) {
-      if (err instanceof EsiThrottledError || err instanceof HostThrottledError) {
-        // Rate-limited: put it back without counting the attempt, and ask again later.
+      if (
+        err instanceof EsiThrottledError ||
+        err instanceof HostThrottledError ||
+        err instanceof JobDeferredError
+      ) {
+        // Rate-limited or waiting for another job: put it back without counting the attempt.
         settle(log, def.type, () => queue.defer(job, Math.ceil(err.retryAfterMs / 1000)));
         if (err instanceof HostThrottledError) log(`[${def.type}] ${err.message}`);
         return;

@@ -6,12 +6,15 @@ import type { EsiClient } from "@evetrace/esi";
 import { DOOMHEIM_CORP_ID } from "@evetrace/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { JobContext } from "./context";
-import type { JobDefinition } from "./jobs/types";
+import { skillEstimate } from "./jobs/skill-estimate";
+import { JobDeferredError, type JobDefinition } from "./jobs/types";
 import { ensureEntities } from "./lib/entities";
+import { kvSet } from "./lib/kv";
 import { JobQueue } from "./queue";
 import { Runner } from "./runner";
 import { applyAffiliations, tierFor } from "./services/characters";
 import { ingestKillmail } from "./services/killmails";
+import { resetSkillDataCache } from "./services/skill-estimate";
 
 let dir: string;
 let db: Db;
@@ -151,6 +154,202 @@ describe("ingestKillmail", () => {
     const pair = db.$client.prepare(`select char_a, char_b, shared_kills from copilot_pairs`).all();
     expect(pair).toEqual([{ char_a: 90000011, char_b: 90000012, shared_kills: 1 }]);
     expect(char(90000011).priority_tier).toBe(1);
+  });
+
+  it("keeps the victim's fitted modules on the killmail, not cargo or drones", () => {
+    const fitted = {
+      ...km,
+      killmail_id: 2,
+      victim: {
+        ...km.victim,
+        items: [
+          { item_type_id: 3082, flag: 27 }, // high slot
+          { item_type_id: 2048, flag: 19 }, // mid slot
+          { item_type_id: 3082, flag: 28 }, // same module twice
+          { item_type_id: 2873, flag: 5 }, // cargo
+          { item_type_id: 2486, flag: 87 }, // drone bay
+          { item_type_id: 31_000, flag: 92 }, // rig
+        ],
+      },
+    };
+    ingestKillmail(db, fitted, { hash: "h2" });
+    const storedFit = () => db.$client.prepare(`select victim_fit from killmails where id = 2`).get();
+    expect(storedFit()).toEqual({ victim_fit: "2048,3082,31000" });
+
+    // Stored before fits were recorded: seeing it again fills the fit in.
+    db.$client.prepare(`update killmails set victim_fit = null where id = 2`).run();
+    expect(ingestKillmail(db, fitted, { hash: "h2" }).inserted).toBe(false);
+    expect(storedFit()).toEqual({ victim_fit: "2048,3082,31000" });
+  });
+});
+
+describe("skill-estimate", () => {
+  const X = 90000020;
+  const victim = (shipTypeId: number) => ({
+    character_id: X,
+    corporation_id: 98000020,
+    ship_type_id: shipTypeId,
+  });
+  const other = { character_id: 90000021, corporation_id: 98000021, ship_type_id: 587, final_blow: true };
+  let esiCalls: number;
+
+  beforeEach(() => {
+    resetSkillDataCache();
+    esiCalls = 0;
+    ctx.esi = {
+      killmail: async (id: number) => {
+        esiCalls++;
+        return {
+          ok: true,
+          status: 200,
+          data: {
+            killmail_id: id,
+            killmail_time: "2026-12-03T10:00:00Z",
+            solar_system_id: 30000142,
+            victim: { ...victim(587), items: [{ item_type_id: 99_999, flag: 12 }] },
+            attackers: [other],
+          },
+        };
+      },
+    } as unknown as EsiClient;
+    const c = db.$client;
+    c.exec(`insert into sde_groups (id, category_id, name) values (1, 6, 'Frigate'), (2, 16, 'Gunnery')`);
+    c.exec(`insert into sde_types (id, group_id, name) values (587, 1, 'Rifter'), (3082, 1, 'Gun'),
+      (2873, 1, 'Ammo'), (3329, 2, 'Minmatar Frigate'), (3300, 2, 'Gunnery'), (3319, 2, 'Missiles')`);
+    c.exec(`insert into sde_type_skills (type_id, skill_id, level) values
+      (587, 3329, 1), (3082, 3300, 2), (2873, 3319, 3), (3329, 3300, 1)`);
+    c.exec(`insert into sde_skill_ranks (skill_id, rank) values (3329, 2), (3300, 1), (3319, 1)`);
+    // A type neither the SDE nor EVE Ref knows (cached 404, so no network in tests).
+    kvSet(db, "everef:type:99999", { missing: true });
+
+    // 1: loss with a fit recorded at ingest; 2: a kill (ship + weapon); 3: an old loss without fit.
+    ingestKillmail(
+      db,
+      {
+        killmail_id: 11,
+        killmail_time: "2026-12-05T10:00:00Z",
+        solar_system_id: 30000142,
+        victim: {
+          ...victim(587),
+          items: [
+            { item_type_id: 3082, flag: 27 },
+            { item_type_id: 2873, flag: 5 },
+          ],
+        },
+        attackers: [other],
+      },
+      { hash: "a" },
+    );
+    ingestKillmail(
+      db,
+      {
+        killmail_id: 12,
+        killmail_time: "2026-12-04T10:00:00Z",
+        solar_system_id: 30000142,
+        victim: { character_id: 90000021, corporation_id: 98000021, ship_type_id: 587 },
+        attackers: [{ ...victim(587), weapon_type_id: 2873, final_blow: true }],
+      },
+      { hash: "b" },
+    );
+    ingestKillmail(
+      db,
+      {
+        killmail_id: 13,
+        killmail_time: "2026-12-03T10:00:00Z",
+        solar_system_id: 30000142,
+        victim: victim(587),
+        attackers: [other],
+      },
+      { hash: "c" },
+    );
+    c.prepare(`update killmails set victim_fit = null where id = 13`).run();
+  });
+
+  const estimate = () =>
+    db.$client.prepare(`select * from character_skill_estimates where character_id = ?`).get(X) as Record<
+      string,
+      number | null
+    >;
+
+  it("sums the required skills with prerequisites and fetches a missing fit once", async () => {
+    await skillEstimate.run({ id: X }, ctx);
+    expect(esiCalls).toBe(1); // only killmail 13
+    // 3329 L1 (rank 2) + 3300 L2 + 3319 L3 = 500 + 1415 + 8000
+    expect(estimate()).toMatchObject({
+      min_sp: 9915,
+      skill_count: 3,
+      killmails_used: 3,
+      top_type_id: 2873,
+      unknown_types: 1,
+    });
+    expect(db.$client.prepare(`select victim_fit from killmails where id = 13`).get()).toEqual({
+      victim_fit: "99999",
+    });
+
+    await skillEstimate.run({ id: X }, ctx);
+    expect(esiCalls).toBe(1);
+  });
+
+  it("counts only the 12 months up to the newest killmail", async () => {
+    const c = db.$client;
+    c.exec(`insert into sde_types (id, group_id, name) values (4000, 1, 'Big Gun')`);
+    c.exec(`insert into sde_type_skills (type_id, skill_id, level) values (4000, 3319, 5)`);
+    // 13 months before the newest killmail (2026-12-05): an extractor may have taken this SP since.
+    ingestKillmail(
+      db,
+      {
+        killmail_id: 14,
+        killmail_time: "2025-11-01T10:00:00Z",
+        solar_system_id: 30000142,
+        victim: { ...victim(587), items: [{ item_type_id: 4000, flag: 27 }] },
+        attackers: [other],
+      },
+      { hash: "d" },
+    );
+    await skillEstimate.run({ id: X }, ctx);
+    expect(estimate()).toMatchObject({
+      min_sp: 9915,
+      killmails_used: 3,
+      oldest_killmail_at: Date.parse("2026-12-03T10:00:00Z") / 1000,
+    });
+  });
+
+  it("still estimates a pilot whose last killmails are years old", async () => {
+    // A pilot back after an eight-year break: the window ends at their newest killmail, not today.
+    const Y = 90000030;
+    const old = (killmailId: number, time: string) =>
+      ingestKillmail(
+        db,
+        {
+          killmail_id: killmailId,
+          killmail_time: time,
+          solar_system_id: 30000142,
+          victim: { character_id: Y, corporation_id: 98000030, ship_type_id: 587, items: [] },
+          attackers: [other],
+        },
+        { hash: `y${killmailId}` },
+      );
+    old(21, "2018-06-01T10:00:00Z");
+    old(22, "2017-09-01T10:00:00Z");
+    old(23, "2016-01-01T10:00:00Z"); // more than 12 months before the newest one
+    await skillEstimate.run({ id: Y }, ctx);
+    const row = db.$client
+      .prepare(`select min_sp, killmails_used from character_skill_estimates where character_id = ?`)
+      .get(Y);
+    // Rifter: Minmatar Frigate 1 (rank 2) + its prerequisite Gunnery 1
+    expect(row).toEqual({ min_sp: 750, killmails_used: 2 });
+  });
+
+  it("waits for a pending killmail backfill, but not for an exhausted one", async () => {
+    ctx.queue.enqueue(
+      "killmail-backfill",
+      {},
+      { dedupeKey: `killmail-backfill:character:${X}`, maxAttempts: 2 },
+    );
+    await expect(skillEstimate.run({ id: X }, ctx)).rejects.toBeInstanceOf(JobDeferredError);
+    db.$client.prepare(`update jobs set attempts = max_attempts`).run();
+    await skillEstimate.run({ id: X }, ctx);
+    expect(estimate()?.min_sp).toBe(9915);
   });
 });
 

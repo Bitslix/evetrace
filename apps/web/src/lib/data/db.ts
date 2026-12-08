@@ -108,3 +108,41 @@ export function requestKillmailBackfill(kind: Kind, id: number): void {
       .run(key, JSON.stringify({ kind, id }), key, BACKFILL_CAP),
   );
 }
+
+/** Pending skill estimates; with more queued, a visit adds none (bots must not flood the queue). */
+const SKILL_ESTIMATE_CAP = 100;
+/** Behind visitor refreshes (5/6) and their backlog (50), ahead of scheduled runs (80). */
+const SKILL_ESTIMATE_PRIORITY = 60;
+
+/**
+ * Ask the worker for a character's skill point floor when there is none yet, a newer killmail
+ * than the newest one it used, or the SDE build changed. Nothing without imported skill data.
+ * A job that used up its attempts is revived an hour later, so one bad run does not stick forever.
+ */
+export function requestSkillEstimate(id: number): void {
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+       select 'skill-estimate', ?, ?, ?, unixepoch(), 3, unixepoch()
+       where exists (select 1 from sde_skill_ranks)
+         and (select count(*) from jobs where type = 'skill-estimate') < ?
+         and not exists (
+           select 1 from character_skill_estimates e
+           where e.character_id = ?
+             and coalesce(e.newest_killmail_at, 0) >= coalesce((select last_killmail_at from characters where id = ?), 0)
+             and e.sde_build is (select json_extract(json, '$.build') from kv_cache where key = 'sde:build')
+         )
+       on conflict(dedupe_key) do update set attempts = 0, run_at = unixepoch(), last_error = null
+         where jobs.attempts >= jobs.max_attempts and jobs.run_at < unixepoch() - 3600`,
+      )
+      .run(
+        `skill-estimate:${id}`,
+        JSON.stringify({ id }),
+        SKILL_ESTIMATE_PRIORITY,
+        SKILL_ESTIMATE_CAP,
+        id,
+        id,
+      ),
+  );
+}
