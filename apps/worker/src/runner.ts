@@ -4,6 +4,7 @@ import { Cron } from "croner";
 import { sql } from "drizzle-orm";
 import type { JobContext } from "./context";
 import type { JobDefinition } from "./jobs/types";
+import { HostThrottledError } from "./lib/host-gate";
 import { kvSet } from "./lib/kv";
 import type { ClaimedJob } from "./queue";
 
@@ -30,6 +31,8 @@ export interface WorkerHeartbeat {
 export class Runner {
   private readonly running = new Map<string, number>();
   private readonly inFlight = new Set<Promise<void>>();
+  /** Running jobs that are not urgent; they may not use the reserved slots. */
+  private regular = 0;
   private readonly crons: Cron[] = [];
   private readonly avgMs = new Map<string, number>();
   private readonly startedAt = Math.floor(Date.now() / 1000);
@@ -41,6 +44,11 @@ export class Runner {
     // biome-ignore lint/suspicious/noExplicitAny: heterogeneous payload types
     private readonly defs: JobDefinition<any>[],
     private readonly globalConcurrency = Number(process.env.WORKER_CONCURRENCY ?? 8),
+    /** Slots only urgent (visitor) jobs may use. */
+    private readonly reserved = Math.min(
+      Number(process.env.WORKER_RESERVED_SLOTS ?? 2),
+      Number(process.env.WORKER_CONCURRENCY ?? 8) - 1,
+    ),
   ) {}
 
   startSchedules(): void {
@@ -83,6 +91,7 @@ export class Runner {
         const free = Math.min(
           def.concurrency - (this.running.get(def.type) ?? 0),
           this.globalConcurrency - this.inFlight.size,
+          def.urgent ? Number.POSITIVE_INFINITY : this.globalConcurrency - this.reserved - this.regular,
         );
         if (free <= 0) continue;
         for (const job of this.ctx.queue.claim(def.type, free, def.leaseSeconds)) {
@@ -98,8 +107,10 @@ export class Runner {
   // biome-ignore lint/suspicious/noExplicitAny: heterogeneous payload types
   private track(def: JobDefinition<any>, job: ClaimedJob) {
     this.running.set(def.type, (this.running.get(def.type) ?? 0) + 1);
+    if (!def.urgent) this.regular++;
     const p = this.execute(def, job).finally(() => {
       this.running.set(def.type, (this.running.get(def.type) ?? 1) - 1);
+      if (!def.urgent) this.regular--;
       this.inFlight.delete(p);
     });
     this.inFlight.add(p);
@@ -117,8 +128,10 @@ export class Runner {
       this.avgMs.set(def.type, prev === undefined ? ms : prev * 0.8 + ms * 0.2);
       this.recordRun(def.type, started, "ok");
     } catch (err) {
-      if (err instanceof EsiThrottledError) {
+      if (err instanceof EsiThrottledError || err instanceof HostThrottledError) {
+        // Rate-limited: put it back without counting the attempt, and ask again later.
         queue.defer(job, Math.ceil(err.retryAfterMs / 1000));
+        if (err instanceof HostThrottledError) log(`[${def.type}] ${err.message}`);
         return;
       }
       queue.fail(job, err);

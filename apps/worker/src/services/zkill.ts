@@ -1,3 +1,4 @@
+import { HostThrottledError, politeFetch } from "../lib/host-gate";
 import { sleep } from "../lib/util";
 import type { EsiKillmail, ZkbMeta } from "./killmails";
 
@@ -18,13 +19,17 @@ export interface R2Z2Package {
   sequence_id: number;
 }
 
-/** fetch with a few retries on transport errors (ECONNRESET, timeouts) – not on HTTP errors. */
+/**
+ * Paced fetch (see host-gate) with a few retries on transport errors (ECONNRESET, timeouts) –
+ * not on HTTP errors. Rate-limit answers surface as HostThrottledError, never retried here.
+ */
 export async function fetchRetry(url: string, timeoutMs = 15_000, tries = 4): Promise<Response> {
   let last: unknown;
   for (let i = 0; i < tries; i++) {
     try {
-      return await fetch(url, { headers: headers(), signal: AbortSignal.timeout(timeoutMs) });
+      return await politeFetch(url, { headers: headers(), signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) {
+      if (e instanceof HostThrottledError) throw e;
       last = e;
       await sleep(500 * 2 ** i);
     }

@@ -8,6 +8,11 @@ export interface JobDefinition<P = Record<string, unknown>> {
   schedule?: string;
   /** Skip scheduling in development (e.g. aggressive discovery). */
   productionOnly?: boolean;
+  /**
+   * A visitor is waiting for it (page fetches): may use the worker slots held back from all
+   * other jobs, so a long sweep or feed never makes a visitor wait for a free slot.
+   */
+  urgent?: boolean;
   /** Seconds a claimed job may run before another worker may pick it up again. */
   leaseSeconds?: number;
   run(payload: P, ctx: JobContext): Promise<void>;

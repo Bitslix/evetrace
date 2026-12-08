@@ -51,6 +51,15 @@ Wichtige Variablen in `.env`:
 | `SQLITE_MMAP_MB`                        | Optional: Memory-Mapped I/O für SQLite in MB (Standard 1024, 0 = aus)     |
 | `WAR_BACKFILL_MIN_ID`                   | Optional: älteste Kriegs-ID für den Backfill (Standard 600000 ≈ Mai 2018) |
 | `WAR_SYNC_BUDGET` / `WAR_SYNC_DELAY_MS` | Optional: Kriege pro Lauf (900) und Pause je Anfrage (400 ms)             |
+| `WORKER_CONCURRENCY`                    | Optional: Jobs gleichzeitig (Standard 8)                                  |
+| `WORKER_RESERVED_SLOTS`                 | Optional: davon nur für Seitenaufrufe freigehalten (Standard 2)           |
+| `ESI_MAX_INFLIGHT`                      | Optional: ESI-Anfragen gleichzeitig, über alle Jobs (Standard 20)         |
+
+Externe Dienste werden gedrosselt, damit der Worker nirgends gesperrt wird: ESI über die
+Rate-Limit- und Error-Limit-Header plus `ESI_MAX_INFLIGHT`, zKillboard R2Z2 mit 10 Anfragen/s
+(Limit 15/s, sonst 1 h Sperre), die zKillboard-API mit 1 Anfrage pro 1,1 s und das Forum mit
+1 Seite pro 1,5 s. Bei 429/420/503 (`Retry-After`) oder einer 403-Sperre von zKillboard fragt
+der Worker den Dienst bis zum Ende der Pause nicht mehr an und legt die betroffenen Jobs zurück.
 
 ## Start mit Docker
 

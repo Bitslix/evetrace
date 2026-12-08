@@ -42,6 +42,7 @@ export function createContext(): JobContext {
     baseUrl: process.env.ESI_BASE_URL,
     compatibilityDate: process.env.ESI_COMPATIBILITY_DATE,
     etagStore: dbEtagStore(db),
+    maxInFlight: Number(process.env.ESI_MAX_INFLIGHT ?? 20),
     log,
   });
 

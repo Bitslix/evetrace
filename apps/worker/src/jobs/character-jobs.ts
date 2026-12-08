@@ -11,6 +11,7 @@ const ids = (rows: unknown[]) => (rows as { id: number }[]).map((r) => r.id);
 export const refreshCharacterJob = defineJob<{ id: number }>({
   type: "refresh-character",
   concurrency: 10,
+  urgent: true,
   async run({ id }, ctx) {
     await refreshCharacter(ctx, id);
     await syncCorpHistory(ctx, id);

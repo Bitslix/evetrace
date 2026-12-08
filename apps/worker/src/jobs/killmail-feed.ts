@@ -39,8 +39,7 @@ export default defineJob({
         discovered += r.newCharacters.length;
         seq = pkg.sequence_id + 1;
         kvSet(db, "r2z2:sequence", { seq });
-        await sleep(25);
-        continue;
+        continue; // host-gate keeps R2Z2 at 10 requests/s (limit: 15/s, else a one-hour ban)
       }
       if (seq < head) {
         skipped++;

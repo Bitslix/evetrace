@@ -10,12 +10,14 @@ const DAY = 86_400;
 export const refreshCorporationJob = defineJob<{ id: number }>({
   type: "refresh-corporation",
   concurrency: 5,
+  urgent: true,
   run: ({ id }, ctx) => refreshCorporation(ctx, id),
 });
 
 export const refreshAllianceJob = defineJob<{ id: number }>({
   type: "refresh-alliance",
   concurrency: 3,
+  urgent: true,
   run: ({ id }, ctx) => refreshAlliance(ctx, id),
 });
 

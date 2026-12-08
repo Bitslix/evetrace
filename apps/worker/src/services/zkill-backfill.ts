@@ -1,4 +1,5 @@
 import type { JobContext } from "../context";
+import { HostThrottledError } from "../lib/host-gate";
 import { pEach, sleep } from "../lib/util";
 import { ingestKillmail } from "./killmails";
 import { inlineKillmail, zkbList } from "./zkill";
@@ -20,6 +21,8 @@ export async function pullKillmails(
     try {
       list = await zkbList(kind, id, page);
     } catch (e) {
+      // Rate-limited: let the runner put the job back instead of recording a finished backfill.
+      if (e instanceof HostThrottledError) throw e;
       ctx.log(`[killmails] zKillboard: ${e instanceof Error ? e.message : e}`);
       break;
     }
@@ -46,7 +49,7 @@ export async function pullKillmails(
       () => {},
     );
     ctx.log(`[killmails] ${kind}/${id} page ${page}: ${list.length} killmails (${stored} new so far)`);
-    await sleep(1100); // zKillboard API etiquette: ≤ 1 request/second
+    if (page < pages) await sleep(1100); // zKillboard etiquette; host-gate also spaces requests
   }
   return stored;
 }

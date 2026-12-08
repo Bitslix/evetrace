@@ -36,7 +36,10 @@ export class JobQueue {
        values (?, ?, ?, ?, ?, ?, ?)
        on conflict(dedupe_key) do update set
          priority = min(jobs.priority, excluded.priority),
-         run_at = min(jobs.run_at, excluded.run_at)`,
+         run_at = min(jobs.run_at, excluded.run_at),
+         -- A job that used up its attempts gets a fresh start when it is asked for again;
+         -- otherwise a scheduled job that failed five times would never run again.
+         attempts = case when jobs.attempts >= jobs.max_attempts then 0 else jobs.attempts end`,
     );
     this.selectReady = c.prepare(
       `select id, type, payload, attempts from jobs

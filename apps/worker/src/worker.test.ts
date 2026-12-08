@@ -6,8 +6,10 @@ import type { EsiClient } from "@evetrace/esi";
 import { DOOMHEIM_CORP_ID } from "@evetrace/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { JobContext } from "./context";
+import type { JobDefinition } from "./jobs/types";
 import { ensureEntities } from "./lib/entities";
 import { JobQueue } from "./queue";
+import { Runner } from "./runner";
 import { applyAffiliations, tierFor } from "./services/characters";
 import { ingestKillmail } from "./services/killmails";
 
@@ -160,5 +162,50 @@ describe("JobQueue", () => {
     expect(q.claim("x", 5)).toHaveLength(0); // backoff: run_at in the future
     const row = db.$client.prepare(`select last_error, attempts from jobs where id = ?`).get(second.id);
     expect(row).toEqual({ last_error: "boom", attempts: 1 });
+  });
+
+  it("revives a job that used up its attempts when it is enqueued again", () => {
+    const q = new JobQueue(db);
+    q.enqueue("feed", {}, { dedupeKey: "schedule:feed", maxAttempts: 1 });
+    const [job] = q.claim("feed", 1);
+    if (!job) throw new Error("expected a job");
+    q.fail(job, new Error("HTTP 429"), 0);
+    expect(q.claim("feed", 1)).toHaveLength(0); // exhausted
+    q.enqueue("feed", {}, { dedupeKey: "schedule:feed" }); // next cron tick
+    expect(q.claim("feed", 1)).toHaveLength(1);
+  });
+});
+
+describe("Runner", () => {
+  it("holds slots back for visitor fetches while long jobs fill the rest", async () => {
+    const gates: (() => void)[] = [];
+    const running = { slow: 0, page: 0 };
+    const hold = (kind: keyof typeof running) => async () => {
+      running[kind]++;
+      await new Promise<void>((r) => gates.push(r));
+      running[kind]--;
+    };
+    const defs: JobDefinition[] = [
+      { type: "page", concurrency: 5, urgent: true, run: hold("page") },
+      { type: "slow", concurrency: 10, run: hold("slow") },
+    ];
+    for (let i = 0; i < 10; i++) ctx.queue.enqueue("slow", { i });
+    const runner = new Runner(ctx, defs, 4, 2);
+    const loop = runner.loop();
+    const tick = () => new Promise((r) => setTimeout(r, 120));
+    await tick();
+    expect(running).toEqual({ slow: 2, page: 0 }); // 4 slots, 2 held back
+
+    ctx.queue.enqueue("page", { id: 1 });
+    ctx.queue.enqueue("page", { id: 2 });
+    ctx.queue.enqueue("page", { id: 3 });
+    await new Promise((r) => setTimeout(r, 700)); // an idle loop polls every 500 ms
+    expect(running).toEqual({ slow: 2, page: 2 }); // visitors get the held-back slots at once
+
+    runner.stop();
+    for (const open of gates.splice(0)) open();
+    await tick();
+    for (const open of gates.splice(0)) open();
+    await loop;
   });
 });

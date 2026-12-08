@@ -66,4 +66,41 @@ describe("EsiClient", () => {
     expect(r.ok).toBe(false);
     expect(r.status).toBe(404);
   });
+
+  it("keeps at most maxInFlight requests on the wire", async () => {
+    let live = 0;
+    let peak = 0;
+    const fetchImpl = (async () => {
+      live++;
+      peak = Math.max(peak, live);
+      await new Promise((r) => setTimeout(r, 20));
+      live--;
+      return new Response("[]", { status: 200 });
+    }) as unknown as typeof fetch;
+    const esi = new EsiClient({ userAgent: "test", fetchImpl, maxInFlight: 2 });
+    const results = await Promise.all(Array.from({ length: 7 }, () => esi.alliances()));
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(peak).toBe(2);
+    expect(esi.load).toEqual({ active: 0, waiting: 0 });
+  });
+
+  it("pauses only the route group whose bucket runs low", async () => {
+    const seen: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      seen.push(url);
+      const low = url.includes("/alliances/");
+      return new Response("[]", {
+        status: 200,
+        headers: low
+          ? { "x-ratelimit-group": "alliance", "x-ratelimit-remaining": "2" }
+          : { "x-ratelimit-group": "status", "x-ratelimit-remaining": "100" },
+      });
+    }) as unknown as typeof fetch;
+    const esi = new EsiClient({ userAgent: "test", fetchImpl });
+    await esi.alliances(); // learns the group and finds it low
+    const t = Date.now();
+    await esi.status(); // another group: not held back
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(esi.pauseRemainingMs).toBe(0);
+  });
 });

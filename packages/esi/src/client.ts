@@ -25,6 +25,12 @@ export interface EsiClientOptions {
   etagStore?: EtagStore;
   /** Stop sending requests when the error budget drops below this. */
   errorLimitFloor?: number;
+  /**
+   * Requests on the wire at once, across every caller of this client (default 20). Keeps bursts
+   * small enough that a pause triggered by the rate-limit headers takes effect before the
+   * budget is gone.
+   */
+  maxInFlight?: number;
   fetchImpl?: typeof fetch;
   log?: (msg: string) => void;
 }
@@ -55,6 +61,8 @@ export class EsiClient {
   private readonly base: string;
   private readonly fetchImpl: typeof fetch;
   private pausedUntil = 0;
+  private active = 0;
+  private readonly waiting: (() => void)[] = [];
 
   constructor(private readonly opts: EsiClientOptions) {
     this.base = (opts.baseUrl ?? "https://esi.evetech.net").replace(/\/$/, "");
@@ -66,6 +74,24 @@ export class EsiClient {
     return Math.max(0, this.pausedUntil - Date.now());
   }
 
+  /** Route groups as ESI reports them (X-Ratelimit-Group), learned per route template. */
+  private readonly groupOfRoute = new Map<string, string>();
+  private readonly groupPausedUntil = new Map<string, number>();
+
+  /** "/corporations/123/alliancehistory/" → "/corporations/{id}/alliancehistory/" */
+  private static route(path: string): string {
+    return path.replace(/\/\d+/g, "/{id}").replace(/\?.*$/, "");
+  }
+
+  /** Pause one rate-limit group only; other routes keep going. */
+  private pauseGroup(group: string, ms: number, reason: string) {
+    const until = Date.now() + ms;
+    if (until > (this.groupPausedUntil.get(group) ?? 0)) {
+      this.groupPausedUntil.set(group, until);
+      this.opts.log?.(`[esi] pausing group ${group} ${Math.round(ms / 1000)}s: ${reason}`);
+    }
+  }
+
   private pause(ms: number, reason: string) {
     const until = Date.now() + ms;
     if (until > this.pausedUntil) {
@@ -74,13 +100,52 @@ export class EsiClient {
     }
   }
 
+  /** Requests currently on the wire and waiting for a slot. */
+  get load(): { active: number; waiting: number } {
+    return { active: this.active, waiting: this.waiting.length };
+  }
+
+  private async acquire(): Promise<void> {
+    if (this.active < (this.opts.maxInFlight ?? 20)) {
+      this.active++;
+      return;
+    }
+    // The slot is handed over by release(), so `active` stays counted for us.
+    await new Promise<void>((resolve) => this.waiting.push(resolve));
+  }
+
+  private release(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.active--;
+  }
+
   async request<T>(
     method: "GET" | "POST",
     path: string,
     body?: unknown,
     useEtag = true,
   ): Promise<EsiResult<T>> {
-    const wait = this.pauseRemainingMs;
+    await this.acquire();
+    try {
+      return await this.send<T>(method, path, body, useEtag);
+    } finally {
+      this.release();
+    }
+  }
+
+  private async send<T>(
+    method: "GET" | "POST",
+    path: string,
+    body: unknown,
+    useEtag: boolean,
+  ): Promise<EsiResult<T>> {
+    const route = EsiClient.route(path);
+    const group = this.groupOfRoute.get(route);
+    const wait = Math.max(
+      this.pauseRemainingMs,
+      group ? (this.groupPausedUntil.get(group) ?? 0) - Date.now() : 0,
+    );
     if (wait > 0) await sleep(wait);
 
     const url = `${this.base}${path}`;
@@ -123,7 +188,7 @@ export class EsiClient {
       };
     }
 
-    this.inspectLimits(res);
+    this.inspectLimits(res, route);
     const expiresHeader = res.headers.get("expires");
     const expires = expiresHeader ? new Date(expiresHeader) : undefined;
 
@@ -131,7 +196,10 @@ export class EsiClient {
     if (res.status === 404) return { ok: false, status: 404, notModified: false };
     if (res.status === 420 || res.status === 429) {
       const retry = Number(res.headers.get("retry-after") ?? 60) * 1000;
-      this.pause(retry, `HTTP ${res.status}`);
+      // 429 = one route group's token bucket is empty; 420 = the global error budget.
+      const limited = res.status === 429 ? this.groupOfRoute.get(route) : undefined;
+      if (limited) this.pauseGroup(limited, retry, "HTTP 429");
+      else this.pause(retry, `HTTP ${res.status}`);
       throw new EsiThrottledError(retry);
     }
     if (!res.ok) {
@@ -145,7 +213,9 @@ export class EsiClient {
     return { ok: true, status: 200, data, expires };
   }
 
-  private inspectLimits(res: Response) {
+  private inspectLimits(res: Response, route: string) {
+    const group = res.headers.get("x-ratelimit-group");
+    if (group) this.groupOfRoute.set(route, group);
     const remain = res.headers.get("x-esi-error-limit-remain");
     const reset = res.headers.get("x-esi-error-limit-reset");
     if (remain !== null && Number(remain) < (this.opts.errorLimitFloor ?? 20)) {
@@ -153,7 +223,8 @@ export class EsiClient {
     }
     const tokens = res.headers.get("x-ratelimit-remaining");
     if (tokens !== null && Number(tokens) < 5) {
-      this.pause(5_000, `rate-limit bucket low (${tokens})`);
+      if (group) this.pauseGroup(group, 5_000, `bucket low (${tokens} left)`);
+      else this.pause(5_000, `rate-limit bucket low (${tokens})`);
     }
   }
 
