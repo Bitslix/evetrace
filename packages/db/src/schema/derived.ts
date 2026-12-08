@@ -108,6 +108,40 @@ export const bazaarListings = sqliteTable(
 );
 
 /**
+ * Threads in the official forum's recruitment sections (Recruitment Center and the language
+ * boards). The author is a character, usually a recruiter of the advertised corporation; their
+ * corporation and alliance are taken from ESI when the thread is first seen. Threads by pilots who
+ * are themselves looking for a corporation are kept, but never matched to one.
+ */
+export const recruitmentAds = sqliteTable(
+  "recruitment_ads",
+  {
+    topicId: integer("topic_id").primaryKey(),
+    categoryId: integer("category_id").notNull(),
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    authorName: text("author_name").notNull(),
+    /** Title reads like a pilot looking for a corporation, not like an advert. */
+    seeking: integer("seeking", { mode: "boolean" }).notNull().default(false),
+    closed: integer("closed", { mode: "boolean" }).notNull().default(false),
+    postsCount: integer("posts_count").notNull().default(0),
+    createdAt: ts("created_at").notNull(),
+    lastPostedAt: ts("last_posted_at"),
+    fetchedAt: ts("fetched_at").notNull(),
+    /** Resolved through ESI (ids + affiliation); null until resolved or when the name is unknown. */
+    characterId: integer("character_id"),
+    corporationId: integer("corporation_id"),
+    allianceId: integer("alliance_id"),
+    resolvedAt: ts("resolved_at"),
+  },
+  (t) => [
+    index("recruitment_ads_corp_idx").on(t.corporationId, t.lastPostedAt),
+    index("recruitment_ads_alliance_idx").on(t.allianceId, t.lastPostedAt),
+    index("recruitment_ads_posted_idx").on(t.lastPostedAt),
+  ],
+);
+
+/**
  * Wars from ESI /wars/{id}/. A war is live from `started` (24 h after `declared`) until `finished`
  * (null while it runs); a retracted war still runs until `finished`.
  */

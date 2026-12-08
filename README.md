@@ -93,24 +93,25 @@ pnpm worker run sde-import '{"force":true}'
 
 ## Worker-Jobs
 
-| Job                                        | Takt                | Ersetzt (alt)                              | Aufgabe                                                                        |
-| ------------------------------------------ | ------------------- | ------------------------------------------ | ------------------------------------------------------------------------------ |
-| `killmail-feed`                            | 1 min (läuft ~50 s) | `poll_r2.js`                               | R2Z2 lesen, Killmails + Teilnehmer speichern, Aktivität/Mitflieger aggregieren |
-| `affiliation-sweep`                        | 20 s                | `update_characters_by_affiliation*.js`     | Corp-/Allianz-Wechsel + Biomass erkennen (Tier-basiert: 1 h … 7 d)             |
-| `character-sweep`                          | 1 min               | `update_characters*.js`, `update_names.js` | Namen (bulk), Birthday, Sec-Status, Titel                                      |
-| `history-sweep`                            | 1 min               | `update_characters_history.js`             | Corp-Historie für geänderte Chars                                              |
-| `corporation-sweep`                        | 1 min               | `update_corporations.js`                   | Corp-Details + Allianz-Historie, Änderungsprotokoll                            |
-| `alliance-sweep`                           | 1 min               | `update_alliances.js`                      | Allianz-Details + Mitglieds-Corps                                              |
-| `recalc-aggregates`                        | 30 s                | `recalculate_*.js`                         | Getrackte Member, Ø-Sec, Aktivitätslevel                                       |
-| `snapshot-daily`                           | täglich             | `daily.js`                                 | `member_snapshots`, Delta 7/30 Tage                                            |
-| `build-toplists` / `build-stats`           | 2 h / 4 h           | `home.js`, `stats.js`                      | Toplisten + Statistik nach `kv_cache`                                          |
-| `detect-corp-events`                       | 6 h                 | –                                          | Massenbewegungen (≥ 5 Member in 3 Tagen von/zur selben Corp)                   |
-| `bazaar-sync`                              | 3 h                 | –                                          | Character Bazaar im offiziellen Forum: Verkaufsthreads → Char (nur Indiz)      |
-| `war-sync`                                 | 10 min              | –                                          | Kriege (Wardecs) aus ESI: neue, laufende, Backfill bis Mai 2018                |
-| `db-maintenance`                           | täglich             | –                                          | `PRAGMA optimize`, WAL-Checkpoint                                              |
-| `sde-import`                               | täglich             | –                                          | EVE-SDE von Fenris Creations (nur bei neuem Build)                             |
-| `discover-new-characters`                  | 15 s, nur Prod      | `populate_newbies.js`                      | Neue Char-IDs proben                                                           |
-| `refresh-character/-corporation/-alliance` | on demand           | –                                          | Einzel-Refresh (Web, Seed)                                                     |
+| Job                                        | Takt                | Ersetzt (alt)                              | Aufgabe                                                                         |
+| ------------------------------------------ | ------------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
+| `killmail-feed`                            | 1 min (läuft ~50 s) | `poll_r2.js`                               | R2Z2 lesen, Killmails + Teilnehmer speichern, Aktivität/Mitflieger aggregieren  |
+| `affiliation-sweep`                        | 20 s                | `update_characters_by_affiliation*.js`     | Corp-/Allianz-Wechsel + Biomass erkennen (Tier-basiert: 1 h … 7 d)              |
+| `character-sweep`                          | 1 min               | `update_characters*.js`, `update_names.js` | Namen (bulk), Birthday, Sec-Status, Titel                                       |
+| `history-sweep`                            | 1 min               | `update_characters_history.js`             | Corp-Historie für geänderte Chars                                               |
+| `corporation-sweep`                        | 1 min               | `update_corporations.js`                   | Corp-Details + Allianz-Historie, Änderungsprotokoll                             |
+| `alliance-sweep`                           | 1 min               | `update_alliances.js`                      | Allianz-Details + Mitglieds-Corps                                               |
+| `recalc-aggregates`                        | 30 s                | `recalculate_*.js`                         | Getrackte Member, Ø-Sec, Aktivitätslevel                                        |
+| `snapshot-daily`                           | täglich             | `daily.js`                                 | `member_snapshots`, Delta 7/30 Tage                                             |
+| `build-toplists` / `build-stats`           | 2 h / 4 h           | `home.js`, `stats.js`                      | Toplisten + Statistik nach `kv_cache`                                           |
+| `detect-corp-events`                       | 6 h                 | –                                          | Massenbewegungen (≥ 5 Member in 3 Tagen von/zur selben Corp)                    |
+| `bazaar-sync`                              | 3 h                 | –                                          | Character Bazaar im offiziellen Forum: Verkaufsthreads → Char (nur Indiz)       |
+| `recruitment-sync`                         | 3 h                 | –                                          | Recruitment-Boards im Forum: Anzeigen → Poster → Corp/Allianz (Recruitment-Tab) |
+| `war-sync`                                 | 10 min              | –                                          | Kriege (Wardecs) aus ESI: neue, laufende, Backfill bis Mai 2018                 |
+| `db-maintenance`                           | täglich             | –                                          | `PRAGMA optimize`, WAL-Checkpoint                                               |
+| `sde-import`                               | täglich             | –                                          | EVE-SDE von Fenris Creations (nur bei neuem Build)                              |
+| `discover-new-characters`                  | 15 s, nur Prod      | `populate_newbies.js`                      | Neue Char-IDs proben                                                            |
+| `refresh-character/-corporation/-alliance` | on demand           | –                                          | Einzel-Refresh (Web, Seed)                                                      |
 
 ## Worker-CLI
 

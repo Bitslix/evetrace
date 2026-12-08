@@ -1,4 +1,4 @@
-import type { Recruitment, RecruitmentStatus } from "@evetrace/analysis";
+import { INTAKE_MIN_JOINS, type Recruitment, type RecruitmentStatus } from "@evetrace/analysis";
 import { EntityLink } from "@/components/entity/entity-link";
 import { SecStatus } from "@/components/sec-status";
 import { StatCard } from "@/components/stat";
@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { CorporationRecruits } from "@/lib/data/corporations";
+import type { CorpForumAds, ForumAd } from "@/lib/data/recruitment";
 import { fmtDuration, fmtNum } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -26,20 +27,116 @@ const STATUS: Record<RecruitmentStatus, { label: string; tone: string; badge: bo
   quiet: { label: "No recruitment seen", tone: "bg-muted text-muted-foreground", badge: false },
 };
 
-function explain(r: Recruitment, joined90: number): string {
-  const joins = `${fmtNum(joined90)} character${joined90 === 1 ? "" : "s"} joined in the last 90 days`;
+type Intake = { joined30: number; joined60: number; joined90: number };
+
+const chars = (n: number) => `${fmtNum(n)} character${n === 1 ? "" : "s"}`;
+
+/** Where the "recruiting" signal came from, in words. */
+function source(r: Recruitment): string {
+  if (r.stated === "open" && r.forumAd)
+    return "The description says the corporation is recruiting and it has a live forum advert";
+  if (r.stated === "open") return "The description says the corporation is recruiting";
+  return "The corporation has a live recruitment advert on the EVE forums";
+}
+
+function explain(r: Recruitment, intake: Intake): string {
   switch (r.status) {
     case "open":
-      return `The description says the corporation is recruiting, and ${joins}.`;
+      return `${source(r)}, and ${chars(intake.joined90)} joined in the last 90 days.`;
     case "advertised":
-      return "The description invites applications, but nobody has joined in the last 90 days.";
+      return `${source(r)}, but nobody has joined in the last 90 days.`;
     case "closed":
       return "The description says recruitment is closed or by invitation only.";
     case "intake":
-      return `The description says nothing about recruitment, but ${joins}.`;
+      return `There is no recruitment text or forum advert, but ${chars(intake.joined60)} joined in the last 60 days.`;
     case "quiet":
-      return "The description says nothing about recruitment, and nobody has joined in the last 90 days.";
+      return intake.joined60 === 0
+        ? "There is no recruitment text or forum advert, and nobody has joined in the last 60 days."
+        : `There is no recruitment text or forum advert, and only ${chars(intake.joined60)} joined in the last 60 days. That is too few to call it open recruitment (we look for ${INTAKE_MIN_JOINS} or more).`;
   }
+}
+
+const forumUrl = (ad: ForumAd) => `https://forums.eveonline.com/t/${ad.slug}/${ad.topicId}`;
+
+function ForumAdsCard({ forumAds }: { forumAds: CorpForumAds }) {
+  return (
+    <Card className="py-0">
+      <CardHeader className="pt-6">
+        <CardTitle className="text-base">Forum adverts</CardTitle>
+        <CardDescription>
+          Threads on the EVE forums' recruitment boards with a post in the last six months, posted by a member
+          or naming the corporation
+          {forumAds.syncedAt ? (
+            <>
+              {" "}
+              · checked <TimeAgo ts={forumAds.syncedAt} />
+            </>
+          ) : null}
+          .
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="px-0">
+        {forumAds.ads.length === 0 ? (
+          <p className="px-6 pb-6 text-sm text-muted-foreground">
+            {forumAds.syncedAt ? "No adverts found." : "The forum has not been checked yet."}
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-6">Thread</TableHead>
+                <TableHead className="hidden md:table-cell">Posted by</TableHead>
+                <TableHead className="pr-6 text-right">Last post</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {forumAds.ads.map((ad) => (
+                <TableRow key={ad.topicId}>
+                  <TableCell className="max-w-[36rem] pl-6">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <a
+                        href={forumUrl(ad)}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow ugc"
+                        className="min-w-0 truncate hover:text-primary"
+                        title={ad.title}
+                      >
+                        {ad.title}
+                      </a>
+                      {ad.scope === "alliance" && (
+                        <Badge variant="outline" className="shrink-0">
+                          Alliance
+                        </Badge>
+                      )}
+                      {ad.closed ? (
+                        <Badge variant="outline" className="shrink-0">
+                          Closed
+                        </Badge>
+                      ) : !ad.active ? (
+                        <Badge variant="outline" className="shrink-0 text-muted-foreground">
+                          Stale
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden max-w-56 md:table-cell">
+                    {ad.authorId ? (
+                      <EntityLink kind="character" id={ad.authorId} name={ad.authorName} />
+                    ) : (
+                      <span className="text-muted-foreground">{ad.authorName}</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="pr-6 text-right whitespace-nowrap">
+                    <TimeAgo ts={ad.lastPostedAt ?? ad.createdAt} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 /** Header badge; nothing for a corporation that shows no sign either way. */
@@ -57,11 +154,13 @@ export function RecruitmentPanel({
   recruitment: r,
   intake,
   recruits,
+  forumAds,
   members,
 }: {
   recruitment: Recruitment;
-  intake: { joined30: number; joined90: number };
+  intake: Intake;
   recruits: CorporationRecruits;
+  forumAds: CorpForumAds;
   members: number | null;
 }) {
   const s = STATUS[r.status];
@@ -87,7 +186,7 @@ export function RecruitmentPanel({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <p>{explain(r, intake.joined90)}</p>
+            <p>{explain(r, intake)}</p>
             {r.evidence && (
               <blockquote className="rounded-md bg-muted px-3 py-2 text-sm whitespace-pre-line text-muted-foreground">
                 “{r.evidence}”
@@ -95,12 +194,13 @@ export function RecruitmentPanel({
             )}
             <p className="text-sm text-muted-foreground">
               EVE's in-game recruitment adverts are not available through ESI. This status is read from the
-              corporation description and the joins we have seen, so it can lag behind the advert in game.
+              corporation description, adverts on the EVE forums and the joins we have seen, so it can lag
+              behind the advert in game.
             </p>
           </CardContent>
         </Card>
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-1">
-          <StatCard label="Joined in 30 days" value={fmtNum(intake.joined30)} />
+          <StatCard label="Joined in 60 days" value={fmtNum(intake.joined60)} />
           <StatCard
             label="Fresh characters"
             value={
@@ -191,6 +291,8 @@ export function RecruitmentPanel({
           )}
         </div>
       )}
+
+      <ForumAdsCard forumAds={forumAds} />
 
       <Card>
         <CardHeader>

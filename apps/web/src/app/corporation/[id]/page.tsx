@@ -43,6 +43,7 @@ import {
   type MembershipData,
 } from "@/lib/data/membership";
 import { getRefreshStatus } from "@/lib/data/queue";
+import { type CorpForumAds, getCorpForumAds } from "@/lib/data/recruitment";
 import { type CorpWars, getCorpWars } from "@/lib/data/wars";
 import { fmtDate, fmtDateTime, fmtDuration, fmtNum, fmtRelative } from "@/lib/format";
 import { plausibleId, resolveIdParam } from "@/lib/route-id";
@@ -96,24 +97,49 @@ async function CorporationView({ params }: { params: PageProps<"/corporation/[id
   const lists: MemberListKind[] = data.info.is_npc
     ? ["joined", "departed"]
     : ["current", "joined", "departed"];
-  const [initialRows, membershipAll, membershipYear, flowsYear, flowsAll, events, activity, recruits, wars] =
-    await Promise.all([
-      getCorporationMembers(id, lists[0], 1),
-      getCorporationMembership(id, null),
-      getCorporationMembership(id, 1),
-      getCorporationFlows(id, 365),
-      getCorporationFlows(id, null),
-      getCorporationEvents(id),
-      getActivity("corporation", id),
-      getCorporationRecruits(id),
-      getCorpWars(id),
-    ]);
+  const { info } = data;
+  const [
+    initialRows,
+    membershipAll,
+    membershipYear,
+    flowsYear,
+    flowsAll,
+    events,
+    activity,
+    recruits,
+    wars,
+    forumAds,
+  ] = await Promise.all([
+    getCorporationMembers(id, lists[0], 1),
+    getCorporationMembership(id, null),
+    getCorporationMembership(id, 1),
+    getCorporationFlows(id, 365),
+    getCorporationFlows(id, null),
+    getCorporationEvents(id),
+    getActivity("corporation", id),
+    getCorporationRecruits(id),
+    getCorpWars(id),
+    getCorpForumAds(
+      { id, name: info.name, ticker: info.ticker },
+      info.alliance_id ? { id: info.alliance_id, name: info.alli_name, ticker: info.alli_ticker } : null,
+    ),
+  ]);
   return (
     <CorporationDetails
       data={data}
       lists={lists}
       initialRows={initialRows}
-      insights={{ membershipAll, membershipYear, flowsYear, flowsAll, events, activity, recruits, wars }}
+      insights={{
+        membershipAll,
+        membershipYear,
+        flowsYear,
+        flowsAll,
+        events,
+        activity,
+        recruits,
+        wars,
+        forumAds,
+      }}
     />
   );
 }
@@ -127,6 +153,7 @@ interface Insights {
   activity: ActivityData;
   recruits: CorporationRecruits;
   wars: CorpWars;
+  forumAds: CorpForumAds;
 }
 
 function CorporationDetails({
@@ -147,7 +174,9 @@ function CorporationDetails({
   const recruiting = !info.is_npc && !info.is_closed;
   const recruitment = assessRecruitment(info.description, {
     joined30: flow.joined30,
+    joined60: flow.joined60,
     joined90: flow.joined90,
+    forumAd: insights.forumAds.active,
     freshJoins90: insights.recruits.freshJoins90,
   });
 
@@ -425,6 +454,7 @@ function CorporationDetails({
               recruitment={recruitment}
               intake={flow}
               recruits={insights.recruits}
+              forumAds={insights.forumAds}
               members={members}
             />
           </DossierPanel>

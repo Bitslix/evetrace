@@ -13,6 +13,7 @@ import esiStatus from "./esi-status";
 import { killmailBackfill } from "./killmail-backfill";
 import killmailFeed from "./killmail-feed";
 import { buildStats, buildToplists, discoverNewCharacters, snapshotDaily } from "./periodic-jobs";
+import { recruitmentSync } from "./recruitment-sync";
 import sdeImport from "./sde-import";
 import syncAllianceList from "./sync-alliance-list";
 import type { JobDefinition } from "./types";
@@ -43,6 +44,7 @@ export const jobs: JobDefinition<any>[] = [
   buildStats,
   detectCorpEvents,
   bazaarSync,
+  recruitmentSync,
   warSync,
   sdeImport,
   dbMaintenance,

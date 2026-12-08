@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { assessRecruitment, plainDescription } from "./recruitment";
 
-const busy = { joined30: 4, joined90: 9, freshJoins90: 2 };
-const none = { joined30: 0, joined90: 0, freshJoins90: 0 };
+const busy = { joined30: 4, joined60: 6, joined90: 9, freshJoins90: 2 };
+const none = { joined30: 0, joined60: 0, joined90: 0, freshJoins90: 0 };
+const trickle = { joined30: 1, joined60: 1, joined90: 1, freshJoins90: 1 };
 
 describe("plainDescription", () => {
   it("strips EVE markup and decodes python-escaped literals", () => {
@@ -52,6 +53,15 @@ describe("assessRecruitment", () => {
     expect(assessRecruitment("Now recruiting miners!", none).status).toBe("advertised");
     expect(assessRecruitment("Mission running in high sec.", busy).status).toBe("intake");
     expect(assessRecruitment(null, none).status).toBe("quiet");
+  });
+
+  it("needs a handful of joins, or an advert, before calling a silent corp open", () => {
+    expect(assessRecruitment(null, trickle).status).toBe("quiet");
+    expect(assessRecruitment(null, { ...trickle, joined60: 4 }).status).toBe("quiet");
+    expect(assessRecruitment(null, { ...trickle, joined60: 5 }).status).toBe("intake");
+    expect(assessRecruitment(null, { ...trickle, forumAd: true }).status).toBe("open");
+    expect(assessRecruitment(null, { ...none, forumAd: true }).status).toBe("advertised");
+    expect(assessRecruitment("Recruitment closed.", { ...busy, forumAd: true }).status).toBe("closed");
   });
 
   it("does not read SP out of unrelated numbers", () => {

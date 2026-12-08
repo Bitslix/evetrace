@@ -1,7 +1,7 @@
 /**
  * Recruitment status of a corporation. EVE's in-game recruitment adverts are not exposed through
- * ESI, so this reads the two public sources there are: what the corporation writes about itself in
- * its description, and who has actually joined lately.
+ * ESI, so this reads the public sources there are: what the corporation writes about itself in its
+ * description, adverts on the official forum's recruitment boards, and who has actually joined.
  */
 
 /** EVE descriptions are client "HTML" (font/color tags, <br>), sometimes stored as a Python u'' literal. */
@@ -115,28 +115,39 @@ const LANGUAGES: [RegExp, string][] = [
 ];
 
 export type RecruitmentStatus =
-  /** The description says recruitment is open and people have joined lately. */
+  /** The description or a forum advert says recruitment is open, and people have joined lately. */
   | "open"
-  /** The description advertises recruitment, but nobody has joined in 90 days. */
+  /** The description or a forum advert invites applications, but nobody has joined in 90 days. */
   | "advertised"
   /** The description says recruitment is closed or invite only. */
   | "closed"
-  /** No word about recruitment, but members keep joining. */
+  /** No word about recruitment, but enough members joined lately to call it an open door. */
   | "intake"
-  /** No word about recruitment and no joins in 90 days. */
+  /** No word about recruitment and too few joins to read anything into them. */
   | "quiet";
+
+/**
+ * Joins in 60 days that make a corporation "taking members" when nothing else says so. One or two
+ * joins are friends and alts; five or more strangers in two months look like an open door.
+ */
+export const INTAKE_MIN_JOINS = 5;
 
 export interface RecruitmentIntake {
   joined30: number;
+  joined60: number;
   joined90: number;
   /** Joiners in the last 90 days whose character was at most 30 days old at the time. */
   freshJoins90: number;
+  /** A thread of this corporation on the forum's recruitment boards with a post in the last half year. */
+  forumAd?: boolean;
 }
 
 export interface Recruitment {
   status: RecruitmentStatus;
   /** What the description says, if anything. */
   stated: "open" | "closed" | null;
+  /** The corporation has a current advert on the forum's recruitment boards. */
+  forumAd: boolean;
   /** The phrase that decided `stated`, quoted from the description. */
   evidence: string | null;
   /** Description paragraphs about recruitment, in order. Empty when nothing matched. */
@@ -233,14 +244,16 @@ export function assessRecruitment(
 
   const pick = (list: [RegExp, string][]) => list.filter(([re]) => re.test(text)).map(([, label]) => label);
 
+  const forumAd = intake.forumAd ?? false;
   let status: RecruitmentStatus;
   if (stated === "closed") status = "closed";
-  else if (stated === "open") status = intake.joined90 > 0 ? "open" : "advertised";
-  else status = intake.joined90 > 0 ? "intake" : "quiet";
+  else if (stated === "open" || forumAd) status = intake.joined90 > 0 ? "open" : "advertised";
+  else status = intake.joined60 >= INTAKE_MIN_JOINS ? "intake" : "quiet";
 
   return {
     status,
     stated,
+    forumAd,
     evidence,
     excerpt,
     links: extractLinks(raw, text),

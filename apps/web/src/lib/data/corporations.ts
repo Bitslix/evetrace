@@ -46,7 +46,7 @@ export interface CorporationPage {
   info: CorporationInfo;
   allianceHistory: AllianceStint[];
   changes: ChangeEntry[];
-  flow: { joined30: number; left30: number; joined90: number; left90: number };
+  flow: { joined30: number; left30: number; joined60: number; joined90: number; left90: number };
   /** Sizes of the member lists (tracked characters). */
   counts: { current: number; joined: number; departed: number };
 }
@@ -82,17 +82,18 @@ export async function getCorporationPage(id: number): Promise<CorporationPage | 
   );
   const now = Math.floor(Date.now() / 1000);
   const flow = get<CorporationPage["flow"]>(
-    `select sum(start_date >= ?) joined30, sum(end_date >= ?) left30,
+    `select sum(start_date >= ?) joined30, sum(end_date >= ?) left30, sum(start_date >= ?) joined60,
             sum(start_date >= ?) joined90, sum(end_date >= ?) left90
      from char_corp_history where corporation_id = ? and (start_date >= ? or end_date >= ?)`,
     now - 30 * 86_400,
     now - 30 * 86_400,
+    now - 60 * 86_400,
     now - 90 * 86_400,
     now - 90 * 86_400,
     id,
     now - 90 * 86_400,
     now - 90 * 86_400,
-  ) ?? { joined30: 0, left30: 0, joined90: 0, left90: 0 };
+  ) ?? { joined30: 0, left30: 0, joined60: 0, joined90: 0, left90: 0 };
 
   const counts = get<CorporationPage["counts"]>(
     `select (select count(*) from characters where corporation_id = ? and is_biomassed = 0) current,
@@ -110,6 +111,7 @@ export async function getCorporationPage(id: number): Promise<CorporationPage | 
     flow: {
       joined30: flow.joined30 ?? 0,
       left30: flow.left30 ?? 0,
+      joined60: flow.joined60 ?? 0,
       joined90: flow.joined90 ?? 0,
       left90: flow.left90 ?? 0,
     },
