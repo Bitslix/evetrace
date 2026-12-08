@@ -85,6 +85,12 @@ export interface AltFeatures {
   nearby?: number;
   /** How much of the time both were in player corps they spent in the same one. */
   career?: Career;
+  /**
+   * Character ids. Since 2016 ids are handed out in order (about two a minute), so they date a
+   * character whose birthday ESI no longer returns (biomassed).
+   */
+  idA?: number;
+  idB?: number;
   /** Both are in the same player corporation right now. */
   sameCorp?: boolean;
   /** Name parts many characters carry; see {@link nameSimilarity}. */
@@ -138,7 +144,7 @@ const IDENTITY: SignalKey[] = ["sync", "creation", "name", "batch", "corp"];
 
 export const SIGNAL_MAX: Record<SignalKey, number> = {
   sync: 55,
-  creation: 15,
+  creation: 20,
   killmails: 20,
   timezone: 10,
   name: 30,
@@ -298,7 +304,7 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
 
   // Same letters, different spacing, case or punctuation: "Py Te" / "PyTe" / "py-te".
   if (ca === cb && ca.length >= 3)
-    add(0.95, "spelling", `the same name written differently (“${a}” / “${b}”)`);
+    add(0.6, "spelling", `the same name written differently (“${a}” / “${b}”)`);
 
   // Numbered series. Pure numbers need three digits; a common word with random numbers
   // ("shadow561" / "shadow442") is a weak hint only.
@@ -358,7 +364,7 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
   const [one, full] = pa.length === 1 ? [pa, pb] : pb.length === 1 ? [pb, pa] : [null, null];
   if (one && full && full.length > 1 && full.includes(one[0] as string) && !common?.has(one[0] as string)) {
     const len = (one[0] as string).length;
-    if (len >= 4) add(0.7, "single", `the single name “${one[0]}” is part of the other name`);
+    if (len >= 4) add(0.5, "single", `the single name “${one[0]}” is part of the other name`);
     else if (len === 3) add(0.4, "single", `the short name “${one[0]}” is part of the other name`);
   }
 
@@ -372,6 +378,38 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
+
+/** Ids from this one on are assigned in creation order. */
+const SEQUENTIAL_IDS = 2_100_000_000;
+/** Ids this close were created within about an hour of each other. */
+const ID_HOUR = 100;
+const HOUR = 1 / 24;
+
+/** Days between the two creations: from the birthdays, or estimated from the ids. */
+function creationGap(f: AltFeatures): { days: number; ids?: number } | null {
+  if (f.birthdayDeltaDays !== null) return { days: f.birthdayDeltaDays };
+  if (!f.idA || !f.idB || f.idA < SEQUENTIAL_IDS || f.idB < SEQUENTIAL_IDS) return null;
+  const ids = Math.abs(f.idA - f.idB);
+  return ids <= ID_HOUR ? { days: HOUR / 2, ids } : null;
+}
+
+const fmtGap = (days: number) =>
+  days < HOUR
+    ? `${Math.max(1, Math.round(days * 1440))} minute${Math.round(days * 1440) > 1 ? "s" : ""}`
+    : days < 1
+      ? `${Math.round(days * 24)} hour${Math.round(days * 24) === 1 ? "" : "s"}`
+      : `${Math.round(days)} day${Math.round(days) === 1 ? "" : "s"}`;
+
+/** How a name match reads at the start of a sentence. */
+const NAME_KIND: Record<NameMatch, string> = {
+  series: "Numbered names",
+  suffix: "The same name with an addition",
+  spelling: "The same name written differently",
+  swapped: "The same name parts swapped",
+  single: "A single name inside the other",
+  typo: "Names a few letters apart",
+  part: "A shared name part",
+};
 
 export function scoreAlt(f: AltFeatures): AltScore {
   const signals: Signal[] = [];
@@ -430,17 +468,20 @@ export function scoreAlt(f: AltFeatures): AltScore {
       });
   }
 
-  // 2. Created close together.
-  if (f.birthdayDeltaDays !== null && f.birthdayDeltaDays <= 14) {
-    const d = f.birthdayDeltaDays;
-    let pts = d <= 1 ? 10 : d <= 7 ? 6 : 3;
+  // 2. Created close together. Birthdays are exact to the second, so characters rolled one after
+  // another in one session show up minutes apart, which friends starting together rarely manage.
+  // Without birthdays (biomassed characters) the ids stand in.
+  const gap = creationGap(f);
+  if (gap && gap.days <= 14) {
+    const d = gap.days;
+    let pts = d <= HOUR ? 15 : d <= 1 ? 10 : d <= 7 ? 6 : 3;
     if (f.sameFirstCorp) pts += 5;
     signals.push({
       key: "creation",
       label: "Created close together",
       points: Math.min(pts, SIGNAL_MAX.creation),
       max: SIGNAL_MAX.creation,
-      detail: `${d < 1 ? "Same day" : `${Math.round(d)} days apart`}${f.sameFirstCorp ? ", same starter corp" : ""}`,
+      detail: `${gap.ids !== undefined ? `Character ids ${gap.ids} apart, so created within about an hour (no birthday on record)` : `Created ${fmtGap(d)} apart`}${f.sameFirstCorp ? ", same starter corp" : ""}`,
     });
   }
 
@@ -541,27 +582,32 @@ export function scoreAlt(f: AltFeatures): AltScore {
   // together, the same player corp or corp moves within minutes. Each alone has innocent
   // explanations; together they describe one player rolling and moving a set of characters, which
   // friends do not. The strongest part counts, a second one adds 10.
-  if (n.value >= 0.9) {
-    const d = f.birthdayDeltaDays;
+  // A name that is only alike (written differently, parts swapped, a single name inside a full one)
+  // needs the corp history to back it up: shared corps or moves, not the creation date alone.
+  const strongName = n.value >= 0.9;
+  const alikeName = n.kind === "spelling" || n.kind === "swapped" || n.kind === "single";
+  if (n.kind && (strongName || alikeName)) {
     const moves = f.syncEvents.filter((e) => e.joinTight || e.leaveTight).length;
     const together = Boolean(f.sameCorp) || (f.career?.togetherDays ?? 0) >= 1;
+    const d = gap?.days ?? null;
     const parts = [
-      d !== null && d <= 2 && { pts: 15, text: `created ${d < 1 ? "the same day" : "within two days"}` },
-      d !== null && d > 2 && d <= 30 && { pts: 8, text: `created ${Math.round(d)} days apart` },
+      d !== null && d <= HOUR && { pts: 20, text: `created ${fmtGap(d)} apart` },
+      d !== null && d > HOUR && d <= 2 && { pts: 15, text: `created ${fmtGap(d)} apart` },
+      d !== null && d > 2 && d <= 30 && { pts: 8, text: `created ${fmtGap(d)} apart` },
       together && { pts: 15, text: f.sameCorp ? "in the same corp" : "in the same corp before" },
       moves > 0 && {
         pts: moves >= 3 ? 25 : 12,
         text: `moved corp within minutes of each other${moves > 1 ? ` ${moves}×` : ""}`,
       },
     ].filter((x): x is { pts: number; text: string } => Boolean(x));
-    if (parts.length) {
+    if (parts.length && (strongName || together || moves > 0)) {
       const best = Math.max(...parts.map((x) => x.pts));
       signals.push({
         key: "batch",
-        label: "One batch of characters",
+        label: strongName ? "One batch of characters" : "Name and corp history match",
         points: Math.min(SIGNAL_MAX.batch, best + (parts.length > 1 ? 10 : 0)),
         max: SIGNAL_MAX.batch,
-        detail: `${n.kind === "series" ? "Numbered" : "Near-identical"} names, ${parts.map((x) => x.text).join(", ")}`,
+        detail: `${NAME_KIND[n.kind]}, ${parts.map((x) => x.text).join(", ")}`,
       });
     }
   }

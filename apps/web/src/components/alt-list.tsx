@@ -4,7 +4,7 @@ import Link from "next/link";
 import { EntityLink } from "@/components/entity/entity-link";
 import { Badge } from "@/components/ui/badge";
 import type { AltCandidate } from "@/lib/data/alts";
-import { fmtDate } from "@/lib/format";
+import { fmtDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const LEVEL = {
@@ -63,7 +63,7 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
                         className={cn(c.biomassed && "line-through opacity-60")}
                       />
                       <div className="truncate text-xs text-muted-foreground">
-                        {c.corpName ?? "–"} · born {fmtDate(c.birthday)}
+                        {c.corpName ?? "–"} · born {fmtDateTime(c.birthday)}
                       </div>
                     </div>
                     <div className="hidden flex-wrap justify-end gap-1 md:flex">

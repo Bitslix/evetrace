@@ -214,9 +214,9 @@ describe("name similarity", () => {
   });
 
   it("handles single names and first + last names", () => {
-    expect(sim("Quorks", "Quorks Tadaruwa")).toMatchObject({ kind: "single", value: 0.7 });
+    expect(sim("Quorks", "Quorks Tadaruwa")).toMatchObject({ kind: "single", value: 0.5 });
     expect(sim("Quorks", "Quorkz").kind).toBe("typo");
-    expect(sim("Py Te", "PyTe")).toMatchObject({ kind: "spelling", value: 0.95 });
+    expect(sim("Py Te", "PyTe")).toMatchObject({ kind: "spelling", value: 0.6 });
     expect(sim("Py Te", "Te Py").kind).toBe("swapped");
   });
 
@@ -285,6 +285,17 @@ describe("name similarity", () => {
     expect(altLevel(r.score)).toBe("strong");
   });
 
+  it("a name that is only alike needs the corp history to back it up", () => {
+    const alike = { ...base, nameA: "Py Te", nameB: "PyTe", birthdayDeltaDays: 0.3 };
+    expect(scoreAlt(alike).signals.find((s) => s.key === "batch")).toBeUndefined();
+    const r = scoreAlt({ ...alike, sameCorp: true });
+    const batch = r.signals.find((s) => s.key === "batch");
+    expect(batch?.label).toBe("Name and corp history match");
+    expect(batch?.detail).toContain("in the same corp");
+    const single = scoreAlt({ ...base, nameA: "Quorks", nameB: "Quorks Tadaruwa", sameCorp: true });
+    expect(single.signals.find((s) => s.key === "batch")?.points).toBe(15);
+  });
+
   it("no batch for a loosely similar name", () => {
     const r = scoreAlt({ ...base, nameA: "Anna Petrov", nameB: "Anna Petrova", birthdayDeltaDays: 0.3 });
     expect(r.signals.find((s) => s.key === "batch")).toBeUndefined();
@@ -293,6 +304,24 @@ describe("name similarity", () => {
   it("a numbered series created together is listed", () => {
     const r = scoreAlt({ ...base, nameA: "689006", nameB: "689002", birthdayDeltaDays: 0.1 });
     expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+});
+
+describe("creation date", () => {
+  it("is exact to the minute and counts more the closer it is", () => {
+    const minutes = scoreAlt({ ...base, birthdayDeltaDays: 3 / 1440 }).signals[0];
+    const hours = scoreAlt({ ...base, birthdayDeltaDays: 5 / 24 }).signals[0];
+    expect(minutes?.detail).toBe("Created 3 minutes apart");
+    expect(hours?.detail).toBe("Created 5 hours apart");
+    expect(minutes?.points).toBeGreaterThan(hours?.points ?? 0);
+  });
+
+  it("falls back to the character ids when the birthday is unknown", () => {
+    const r = scoreAlt({ ...base, birthdayDeltaDays: null, idA: 2123384935, idB: 2123384942 });
+    expect(r.signals[0]).toMatchObject({ key: "creation", points: 15 });
+    expect(r.signals[0]?.detail).toContain("ids 7 apart");
+    const old = scoreAlt({ ...base, birthdayDeltaDays: null, idA: 90000001, idB: 90000002 });
+    expect(old.signals).toHaveLength(0);
   });
 });
 
