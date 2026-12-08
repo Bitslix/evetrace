@@ -65,6 +65,13 @@ export function warPeriods(wars: WarInterval[], now: number, gap = WAR_PEACE_GAP
   return out;
 }
 
+/** Distinct wars that were live at some point between `start` and `end`. */
+export function warsDuring(wars: WarInterval[], start: number, end: number, now: number): number {
+  const ids = new Set<number>();
+  for (const w of wars) if (w.start < end && (w.end ?? now) > start) ids.add(w.warId);
+  return ids.size;
+}
+
 export interface DodgeStint {
   corporationId: number;
   start: number;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { corpWarIntervals, type DodgeStint, warDodging, warPeriods } from "./wars";
+import { corpWarIntervals, type DodgeStint, warDodging, warPeriods, warsDuring } from "./wars";
 
 const DAY = 86_400;
 const NOW = 2_000_000_000;
@@ -21,6 +21,20 @@ describe("warPeriods", () => {
       [d(100), d(40), false, [1, 2, 3]],
       [d(20), NOW, true, [4]],
     ]);
+  });
+});
+
+describe("warsDuring", () => {
+  it("counts only the wars live inside the window, each once", () => {
+    const wars = [
+      { warId: 1, start: d(100), end: d(80) }, // over before the window
+      { warId: 2, start: d(85), end: d(60) },
+      { warId: 2, start: d(55), end: d(50) }, // same war again (corp and alliance)
+      { warId: 3, start: d(40), end: null }, // running
+      { warId: 4, start: d(10), end: d(5) }, // starts after the window
+    ];
+    expect(warsDuring(wars, d(70), d(20), NOW)).toBe(2);
+    expect(warsDuring(wars, d(70), NOW, NOW)).toBe(3);
   });
 });
 

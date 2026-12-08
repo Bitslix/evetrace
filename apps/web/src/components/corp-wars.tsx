@@ -30,6 +30,7 @@ export function WarBadge({ wars }: { wars: CorpWars }) {
 }
 
 function status(w: CorpWar, now: number): string {
+  if (w.leftAt) return `until it left, ${fmtDate(w.leftAt)}`;
   if (w.started && w.started > now) return `starts ${fmtRelative(w.started, now)}`;
   if (w.finished && w.finished > now)
     return `${w.retracted ? "retracted, " : ""}ends ${fmtRelative(w.finished, now)}`;
@@ -58,7 +59,12 @@ function WarRow({ w, now }: { w: CorpWar; now: number }) {
         )}
         {w.mutual && <Badge variant="outline">Mutual</Badge>}
       </div>
-      <div className="text-sm text-muted-foreground" title={`Declared ${fmtDateTime(w.declared)}`}>
+      <div
+        className="text-sm text-muted-foreground"
+        title={`Declared ${fmtDateTime(w.declared)}${
+          w.leftAt ? ". The corporation left the alliance while this war was still running." : ""
+        }`}
+      >
         {status(w, now)}
         {w.via.type === "alliance" && <> · through {w.via.ticker ? `<${w.via.ticker}>` : w.via.name}</>}
       </div>
@@ -102,11 +108,12 @@ export function warTabLabel(wars: CorpWars): string {
 
 /** The wars tab: what is running now, a short war record, and the wars that ended before. */
 export function CorpWarsPanel({ wars, now }: { wars: CorpWars; now: number }) {
-  const total = new Set(wars.periods.flatMap((p) => p.warIds)).size;
+  const { total, own, alliance } = wars.record;
   const days = daysAtWar(wars, now);
-  const source = `Wars of this corporation and of its current alliance, from ESI${
+  const source = `Wars declared by or on this corporation, and wars of the alliances it was in while it was a member, from ESI${
     wars.syncedAt ? ` (checked ${fmtRelative(wars.syncedAt, now)})` : " (not synced yet)"
   }. Kills and losses count the whole side.`;
+  const since = wars.recordSince ? `Wars declared since ${fmtDate(wars.recordSince)}` : "Wars read from ESI";
   return (
     <div className="space-y-4" data-ui="corp-wars">
       <Card>
@@ -124,9 +131,14 @@ export function CorpWarsPanel({ wars, now }: { wars: CorpWars; now: number }) {
               <dt className="text-xs text-muted-foreground">Running</dt>
               <dd className="text-lg font-medium tabular-nums">{fmtNum(wars.active.length)}</dd>
             </div>
-            <div className="rounded-md border px-3 py-2">
+            <div className="rounded-md border px-3 py-2" title={`${since}; older wars are not on record.`}>
               <dt className="text-xs text-muted-foreground">Wars on record</dt>
               <dd className="text-lg font-medium tabular-nums">{fmtNum(total)}</dd>
+              {total > 0 && (
+                <dd className="text-xs text-muted-foreground tabular-nums">
+                  {fmtNum(own)} own · {fmtNum(alliance)} through alliances
+                </dd>
+              )}
             </div>
             <div className="rounded-md border px-3 py-2" title="Own and alliance wars while a member">
               <dt className="text-xs text-muted-foreground">Days at war, last 12 months</dt>
@@ -147,8 +159,10 @@ export function CorpWarsPanel({ wars, now }: { wars: CorpWars; now: number }) {
           <CardHeader>
             <CardTitle className="text-base">Past wars</CardTitle>
             <CardDescription>
-              The {wars.past.length === 1 ? "last finished war" : `last ${wars.past.length} finished wars`},
-              newest first.
+              {wars.past.length === 1
+                ? "The last finished war"
+                : `The last ${fmtNum(wars.past.length)} finished wars`}
+              {total > wars.past.length && ` of ${fmtNum(total)} on record`}, newest first.
             </CardDescription>
           </CardHeader>
           <CardContent>

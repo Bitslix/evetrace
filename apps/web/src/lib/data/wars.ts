@@ -8,6 +8,7 @@ import {
   type WarPeriod,
   warDodging,
   warPeriods,
+  warsDuring,
 } from "@evetrace/analysis";
 import { cacheLife, cacheTag } from "next/cache";
 import { all, kv } from "./db";
@@ -48,8 +49,10 @@ export interface CorpWar {
   mutual: boolean;
   /** The corp's side; "ally" fights with the defender. */
   side: Side;
-  /** Through which entity the corp is involved: itself, or its alliance. */
+  /** Through which entity the corp is involved: itself, or an alliance it was in. */
   via: WarParty;
+  /** When the corp left the alliance it fought this war through, while the war went on. */
+  leftAt: number | null;
   enemies: WarParty[];
   /** Ships and ISK the corp's side destroyed / lost. */
   kills: number;
@@ -65,6 +68,10 @@ export interface CorpWars {
   past: CorpWar[];
   /** All war time over the corp's history (own and alliance wars), merged for the charts. */
   periods: WarPeriod[];
+  /** Distinct wars on record: all, declared by or on the corp itself, and through its alliances. */
+  record: { total: number; own: number; alliance: number };
+  /** Declaration of the oldest war EvETrace has read from ESI; older wars are not on record. */
+  recordSince: number | null;
   /** When the worker last read wars from ESI; null = never. */
   syncedAt: number | null;
 }
@@ -72,7 +79,8 @@ export interface CorpWars {
 /** Wars of corporations, directly or through the alliances they were members of, per corp. */
 function loadIntervals(corpIds: number[], now: number) {
   const memberships = new Map<number, AllianceMembership[]>();
-  if (corpIds.length === 0) return { intervals: new Map<number, WarInterval[]>(), memberships };
+  const direct = new Map<number, Set<number>>();
+  if (corpIds.length === 0) return { intervals: new Map<number, WarInterval[]>(), memberships, direct };
   for (const m of all<{ corp: number; alliance_id: number; start: number; end: number | null }>(
     `select corporation_id corp, alliance_id, start_date start, end_date "end" from corp_alliance_history
      where corporation_id in (${list(corpIds)}) and alliance_id is not null and is_deleted = 0`,
@@ -108,12 +116,13 @@ function loadIntervals(corpIds: number[], now: number) {
     byEntity.set(r.entity_id, arr);
   }
   const intervals = new Map<number, WarInterval[]>();
+  for (const corp of corpIds) direct.set(corp, new Set((byEntity.get(corp) ?? []).map((w) => w.warId)));
   for (const corp of corpIds)
     intervals.set(
       corp,
       corpWarIntervals(byEntity.get(corp) ?? [], byEntity, memberships.get(corp) ?? [], now),
     );
-  return { intervals, memberships };
+  return { intervals, memberships, direct };
 }
 
 function parties(ids: number[]): Map<number, WarParty> {
@@ -139,47 +148,60 @@ export async function getCorpWars(corpId: number): Promise<CorpWars> {
   cacheLife("minutes");
 
   const now = nowSec();
-  const { intervals, memberships } = loadIntervals([corpId], now);
-  const periods = warPeriods(intervals.get(corpId) ?? [], now);
+  const { intervals, memberships, direct } = loadIntervals([corpId], now);
+  const mine = intervals.get(corpId) ?? [];
+  const periods = warPeriods(mine, now);
   const syncedAt = kv<number>("wars:last-sync")?.value ?? null;
+  const recordSince =
+    all<{ declared: number }>("select declared from wars order by id limit 1")[0]?.declared ?? null;
 
-  // Wars that touch the corp now or lately: its own, and its current alliance's while a member.
-  const current = (memberships.get(corpId) ?? []).find((m) => m.end === null)?.allianceId ?? null;
-  const involved = current ? [corpId, current] : [corpId];
-  const rows = all<WarRow & { entity_id: number; side: Side }>(
-    `select w.*, s.entity_id, s.side from war_sides s join wars w on w.id = s.war_id
-     where s.entity_id in (${list(involved)}) and (w.finished is null or w.finished > ?)
-     union all
-     select * from (select w.*, s.entity_id, s.side from war_sides s join wars w on w.id = s.war_id
-       where s.entity_id in (${list(involved)}) and w.finished <= ? order by w.finished desc limit ${PAST_LIMIT + 1})`,
-    ...involved,
-    now,
-    ...involved,
-    now,
-  );
-  if (rows.length === 0) return { active: [], past: [], periods, syncedAt };
+  const allIds = new Set(mine.map((w) => w.warId));
+  const own = direct.get(corpId) ?? new Set<number>();
+  const record = {
+    total: allIds.size,
+    own: own.size,
+    alliance: [...allIds].filter((id) => !own.has(id)).length,
+  };
+  const empty = { active: [], past: [], periods, record, recordSince, syncedAt };
+  if (allIds.size === 0) return empty;
 
-  const ids = [...new Set(rows.map((r) => r.id))];
+  // The corp's involvement per war: until when it took part (null = still does).
+  const until = new Map<number, number | null>();
+  for (const w of mine) {
+    const prev = until.get(w.warId);
+    until.set(w.warId, prev === null || w.end === null ? null : Math.max(prev ?? 0, w.end));
+  }
+  const activeIds = [...until].filter(([, end]) => end === null).map(([id]) => id);
+  const pastIds = [...until]
+    .filter((e): e is [number, number] => e[1] !== null)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, PAST_LIMIT)
+    .map(([id]) => id);
+  const ids = [...activeIds, ...pastIds];
+  if (ids.length === 0) return empty;
+
+  const rows = all<WarRow>(`select * from wars where id in (${list(ids)})`, ...ids);
   const sides = all<{ war_id: number; entity_id: number; side: Side }>(
     `select war_id, entity_id, side from war_sides where war_id in (${list(ids)})`,
     ...ids,
   );
-  const names = parties([...new Set([...sides.map((s) => s.entity_id), ...involved])]);
+  const alliances = new Set((memberships.get(corpId) ?? []).map((m) => m.allianceId));
+  const names = parties([...new Set([...sides.map((s) => s.entity_id), corpId])]);
   const party = (id: number): WarParty =>
     names.get(id) ?? { id, type: id >= 99_000_000 ? "alliance" : "corporation", name: null, ticker: null };
 
-  const seen = new Set<number>();
   const wars: CorpWar[] = [];
   for (const r of rows) {
-    if (seen.has(r.id)) continue;
-    seen.add(r.id);
-    const mine = r.side === "aggressor" ? "aggressor" : "defender";
-    const enemies = sides
-      .filter(
-        (s) => s.war_id === r.id && (mine === "aggressor" ? s.side !== "aggressor" : s.side === "aggressor"),
-      )
+    const warSides = sides.filter((s) => s.war_id === r.id);
+    const via =
+      warSides.find((s) => s.entity_id === corpId) ?? warSides.find((s) => alliances.has(s.entity_id));
+    if (!via) continue;
+    const attacking = via.side === "aggressor";
+    const enemies = warSides
+      .filter((s) => (attacking ? s.side !== "aggressor" : s.side === "aggressor"))
       .map((s) => party(s.entity_id));
-    const attacking = mine === "aggressor";
+    const end = until.get(r.id) ?? null;
+    const warEnd = r.finished && r.finished <= now ? r.finished : null;
     wars.push({
       id: r.id,
       declared: r.declared,
@@ -187,8 +209,9 @@ export async function getCorpWars(corpId: number): Promise<CorpWars> {
       finished: r.finished,
       retracted: r.retracted,
       mutual: Boolean(r.mutual),
-      side: r.side,
-      via: party(r.entity_id),
+      side: via.side,
+      via: party(via.entity_id),
+      leftAt: end !== null && (warEnd === null || end < warEnd) ? end : null,
       enemies,
       kills: attacking ? r.aggressor_ships : r.defender_ships,
       losses: attacking ? r.defender_ships : r.aggressor_ships,
@@ -196,14 +219,14 @@ export async function getCorpWars(corpId: number): Promise<CorpWars> {
       iskLost: attacking ? r.defender_isk : r.aggressor_isk,
     });
   }
-  const isActive = (w: CorpWar) => w.finished === null || w.finished > now;
+  const isActive = (w: CorpWar) => until.get(w.id) === null;
+  const endOf = (w: CorpWar) => until.get(w.id) ?? 0;
   return {
     active: wars.filter(isActive).sort((a, b) => b.declared - a.declared),
-    past: wars
-      .filter((w) => !isActive(w))
-      .sort((a, b) => (b.finished ?? 0) - (a.finished ?? 0))
-      .slice(0, PAST_LIMIT),
+    past: wars.filter((w) => !isActive(w)).sort((a, b) => endOf(b) - endOf(a)),
     periods,
+    record,
+    recordSince,
     syncedAt,
   };
 }
@@ -247,7 +270,12 @@ export async function getCharacterWars(
         start: Math.max(p.start, s.start_date),
         end: Math.min(p.end, sEnd),
         ongoing: p.ongoing && s.end_date === null,
-        wars: p.warIds.length,
+        wars: warsDuring(
+          intervals.get(s.corporation_id) ?? [],
+          Math.max(p.start, s.start_date),
+          Math.min(p.end, sEnd),
+          now,
+        ),
       });
     }
   }
