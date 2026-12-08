@@ -9,7 +9,7 @@ import { pageMetadata } from "@/lib/seo";
 export const metadata: Metadata = pageMetadata({
   title: "About",
   description:
-    "Why EvETrace exists: a modern take on EVE Who by a pilot who has used it since 2013, with more detail on every capsuleer, corporation and alliance.",
+    "Why EvETrace exists: a modern take on EVE Who by a pilot who first used it in 2013 and came back to New Eden after years away, with more detail on every capsuleer, corporation and alliance.",
   path: PAGE_COPY.about.path,
 });
 
@@ -19,7 +19,7 @@ const FACTS = [
   { value: "2013", label: "My first EVE Who lookup", color: "var(--sec-10)" },
   { value: "4", label: "Pilots side by side in Compare", color: "var(--sec-08)" },
   { value: "UTC", label: "Activity by hour, with a time zone estimate", color: "var(--sec-05)" },
-  { value: "/pilot", label: "Old EVE Who links still find their way", color: "var(--sec-03)" },
+  { value: "/pilot", label: "Same paths as EVE Who, just another domain", color: "var(--sec-03)" },
 ];
 
 const FEATURES = [
@@ -63,8 +63,8 @@ export default function AboutPage() {
             <span className="text-primary">rebuilt.</span>
           </h1>
           <p className="max-w-[48ch] text-[clamp(1.25rem,1.7cqi,2rem)] leading-snug">
-            EvETrace is a modern background check for New Eden, built by a pilot who has relied on EVE Who for
-            more than a decade.
+            EvETrace is a modern background check for New Eden, built by a pilot who used EVE Who years ago
+            and has just come back after a long break.
           </p>
         </div>
         <Photo
@@ -89,22 +89,24 @@ export default function AboutPage() {
           </h2>
           <div className="mt-6 max-w-[64ch] space-y-4 text-lg text-muted-foreground">
             <p>
-              I have known <span className="text-foreground">EVE Who</span> since 2013. Back then it was the
-              first tab I opened whenever a new name showed up in local, in a recruitment channel or on a
-              killmail: who is this, where have they been, who do they fly with? For years it answered those
-              questions quickly and reliably, and I am genuinely grateful it exists.
+              I first used <span className="text-foreground">EVE Who</span> back in 2013. In those days it was
+              the tab I opened whenever a new name showed up in local, in a recruitment channel or on a
+              killmail: who is this, where have they been, who do they fly with? It answered those questions
+              quickly and reliably.
             </p>
             <p>
-              New Eden has changed a lot since then, and so have the questions I ask. EVE Who has aged
-              gracefully, but it no longer shows me everything I need when I vet an applicant or try to read a
-              corporation: how a career unfolded over time, when someone is actually active, who keeps showing
-              up next to them, and which other names might belong to the same player.
+              Then I stepped away from New Eden for eight or nine years. When I came back, EVE Who was still
+              there, and I was glad to see it. But looking people up with it again over the last few days, I
+              kept missing information: how a career unfolded over time, when someone is actually active, who
+              keeps showing up next to them, and which other names might belong to the same player.
             </p>
             <p>
-              So I built the tool I kept wishing for. EvETrace keeps what made EVE Who great (fast lookups,
-              complete employment histories, simple links) and adds a lot more information and detail on top,
-              in an interface that feels at home on today’s screens. If you are coming from EVE Who, your old
-              bookmarks and links should still take you to the right place.
+              So I decided to build a new version of my own, for anyone who wants to use it. EvETrace keeps
+              what made EVE Who great (fast lookups, complete employment histories, simple links) and adds a
+              lot more information and detail on top, in an interface that feels at home on today’s screens.
+              The paths are the same as on EVE Who: swap the domain in an old link (say{" "}
+              <span className="text-foreground">/character/…</span> or{" "}
+              <span className="text-foreground">/pilot/…</span>) for EvETrace and it lands on the right page.
             </p>
             <p className="text-foreground">Fly safe, o7</p>
           </div>
