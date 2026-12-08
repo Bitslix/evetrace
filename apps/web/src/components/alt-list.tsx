@@ -29,10 +29,11 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
         <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
         <p>
           Scores combine public signals – synchronous corp moves, time together in small corps, creation date,
-          shared killmails, being in the same place, active hours and names. They are{" "}
+          shared killmails, being in the same place, active hours and similar or numbered names. They are{" "}
           <strong>indications, not proof</strong>: friends who always move and fly together look the same.
           Candidates below {ALT_MIN_SCORE} points are not listed; flying together, the same place and similar
-          hours alone count at most 20. Expand an entry to see why it was listed.
+          hours alone count at most 20, a similar name alone at most 30. Expand an entry to see why it was
+          listed.
         </p>
       </div>
       {candidates.length === 0 ? (

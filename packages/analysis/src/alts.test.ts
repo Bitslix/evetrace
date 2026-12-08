@@ -188,11 +188,62 @@ describe("small corps together", () => {
 });
 
 describe("name similarity", () => {
-  it("detects numbering / alt suffixes", () => {
-    expect(nameSimilarity("Big Bob", "Big Bob Alt").value).toBe(1);
-    expect(nameSimilarity("Big Bob", "Big Bob 2").value).toBe(1);
-    expect(nameSimilarity("Alice Smith", "Bob Jones").reason).toBeNull();
+  const sim = (a: string, b: string, common?: Set<string>) => nameSimilarity(a, b, common);
+
+  it("detects alt suffixes and a number added to a name", () => {
+    expect(sim("Big Bob", "Big Bob Alt")).toMatchObject({ kind: "suffix", value: 0.9 });
+    expect(sim("Big Bob", "Big Bob 2")).toMatchObject({ kind: "series", value: 0.9 });
+    expect(sim("Quorks", "Quorks Cyno").kind).toBe("suffix");
+    expect(sim("Py Te", "Py Te II").kind).toBe("series");
+  });
+
+  it("detects numbered series, closer numbers count more", () => {
+    expect(sim("689006", "689002")).toMatchObject({ kind: "series", value: 1 });
+    expect(sim("Mack N Cheese1", "Mack N Cheese2").value).toBe(1);
+    expect(sim("zLegion 05", "zLegion 10").value).toBe(1);
+    expect(sim("NM1000", "NM1050").value).toBe(0.75);
+    expect(sim("shadow561", "shadow7719").reason).toBeNull();
+    expect(sim("shadow561", "shadow961").reason).toBeNull();
+  });
+
+  it("ignores far-apart plain numbers, short numbers and generated stub names", () => {
+    expect(sim("689006", "712345").reason).toBeNull();
+    expect(sim("12", "13").reason).toBeNull();
+    expect(sim("Caldari Citizen 90013676", "Caldari Citizen 90013677").reason).toBeNull();
+    expect(sim("Character 90002475", "Character 90002476").reason).toBeNull();
+  });
+
+  it("handles single names and first + last names", () => {
+    expect(sim("Quorks", "Quorks Tadaruwa")).toMatchObject({ kind: "single", value: 0.7 });
+    expect(sim("Quorks", "Quorkz").kind).toBe("typo");
+    expect(sim("Py Te", "PyTe")).toMatchObject({ kind: "spelling", value: 0.95 });
+    expect(sim("Py Te", "Te Py").kind).toBe("swapped");
+  });
+
+  it("ignores name parts many characters share", () => {
+    const common = new Set(["alexander", "skywalker"]);
+    expect(sim("Alexander Rennak", "Alexander Neal", common).reason).toBeNull();
+    expect(sim("Skywalker", "Darius Skywalker", common).reason).toBeNull();
+    expect(sim("JQoin Gengod", "Sallaria Gengod", common)).toMatchObject({ kind: "part", value: 0.4 });
+  });
+
+  it("does not match short names a letter apart or unrelated names", () => {
+    expect(sim("Py Te", "Py Ta").reason).toBeNull();
+    expect(sim("Py", "Py Te").reason).toBeNull();
+    expect(sim("Alice Smith", "Bob Jones").reason).toBeNull();
+    expect(sim("Quorks", "Quorks").reason).toBeNull();
     expect(levenshtein("kitten", "sitting")).toBe(3);
+  });
+
+  it("never lists a candidate on the name alone", () => {
+    const r = scoreAlt({ ...base, nameA: "689006", nameB: "689002" });
+    expect(r.signals.map((s) => s.key)).toEqual(["name"]);
+    expect(r.score).toBeLessThan(ALT_MIN_SCORE);
+  });
+
+  it("a numbered series created together is listed", () => {
+    const r = scoreAlt({ ...base, nameA: "689006", nameB: "689002", birthdayDeltaDays: 0.1 });
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
   });
 });
 

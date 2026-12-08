@@ -27,6 +27,6 @@ Closes #
 - [ ] `pnpm typecheck && pnpm lint && pnpm test` passes
 - [ ] The change fits the existing look, theme and page structure (no redesigns)
 - [ ] Schema changes come with a migration (`pnpm db:generate`)
-- [ ] New external requests are throttled like the existing ones (see *Rate limits* in the README)
+- [ ] New external requests are throttled like the existing ones (see _Rate limits_ in the README)
 - [ ] Hints that are not proof (alts, transfers, recruitment) are labelled as indications in the UI
 - [ ] README updated if setup, configuration, URLs or the API changed

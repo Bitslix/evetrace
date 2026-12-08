@@ -85,6 +85,8 @@ export interface AltFeatures {
   nearby?: number;
   /** How much of the time both were in player corps they spent in the same one. */
   career?: Career;
+  /** Name parts many characters carry; see {@link nameSimilarity}. */
+  commonNameParts?: ReadonlySet<string>;
 }
 
 export type SignalKey = "sync" | "creation" | "killmails" | "timezone" | "name" | "corp" | "nearby" | "apart";
@@ -128,7 +130,7 @@ export const SIGNAL_MAX: Record<SignalKey, number> = {
   creation: 15,
   killmails: 20,
   timezone: 10,
-  name: 15,
+  name: 30,
   corp: 45,
   nearby: 10,
   /** Counts against: magnitude of the deduction. */
@@ -191,33 +193,168 @@ export function levenshtein(a: string, b: string): number {
   return prev[b.length] as number;
 }
 
-const ALT_WORDS = /\b(alt|alts|jr|junior|sr|ii|iii|iv|the\s*\d+|\d+)\b/g;
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^\p{L}\p{N} ]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+/**
+ * Words players tack onto a main's name for a second character ("Bob Alt", "Bob Cyno"). Roman
+ * numerals are numbering and handled with the numbers.
+ */
+const ALT_WORDS = new Set([
+  "alt",
+  "alts",
+  "jr",
+  "junior",
+  "sr",
+  "two",
+  "too",
+  "cyno",
+  "scout",
+  "hauler",
+  "haul",
+  "miner",
+  "mining",
+  "indy",
+  "industry",
+  "trader",
+  "trade",
+  "bank",
+  "market",
+  "ratter",
+  "prober",
+  "booster",
+  "links",
+  "spy",
+]);
+const ROMAN: Record<string, number> = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
 
-/** 0..1 name similarity plus the pattern that matched (e.g. "Name 2", "Name Alt"). */
-export function nameSimilarity(a: string, b: string): { value: number; reason: string | null } {
-  const na = norm(a);
-  const nb = norm(b);
-  if (!na || !nb) return { value: 0, reason: null };
-  const ca = na.replace(ALT_WORDS, "").replace(/\s+/g, " ").trim();
-  const cb = nb.replace(ALT_WORDS, "").replace(/\s+/g, " ").trim();
-  if (ca.length >= 3 && ca === cb && na !== nb)
-    return { value: 1, reason: `same base name “${ca}” with numbering/alt suffix` };
-  const dist = levenshtein(na, nb);
-  const ratio = 1 - dist / Math.max(na.length, nb.length);
-  if (ratio >= 0.75 && Math.min(na.length, nb.length) >= 5)
-    return { value: ratio, reason: `${Math.round(ratio * 100)}% similar` };
-  const ta = na.split(" ");
-  const tb = nb.split(" ");
-  const shared = ta.filter((t) => t.length >= 5 && tb.includes(t));
-  if (shared.length) return { value: 0.55, reason: `shared name part “${shared[0]}”` };
-  return { value: ratio > 0.5 ? ratio * 0.5 : 0, reason: null };
+/**
+ * Names the game or the database gave, not the player: DUST 514 mercenaries, placeholder citizens
+ * and "Character 90000001" style stubs. Thousands share a pattern, so they never say anything.
+ */
+const PLACEHOLDER =
+  /^(?:(?:amarr|caldari|gallente|minmatar|jove)\s+(?:dust\s*)?citizen|dust\s*citizen|character)\s+\d+$/i;
+
+/** A generated stub name ("Caldari Citizen 90013676"): never compared. */
+export const isPlaceholderName = (name: string) => PLACEHOLDER.test(name.trim());
+
+/** Lower case, accents and punctuation dropped, split into name parts ("Py Te" → ["py", "te"]). */
+export function nameParts(name: string): string[] {
+  return name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** The name without its last number: "Mack N Cheese3" → stem "macknchees#", number 3. */
+function numbering(parts: string[]): { stem: string; num: number | null; width: number } {
+  const p = [...parts];
+  const last = p[p.length - 1];
+  if (p.length > 1 && last && ROMAN[last]) p[p.length - 1] = String(ROMAN[last]);
+  const compact = p.join("");
+  const m = compact.match(/^(.*?)(\d+)(\D*)$/);
+  if (!m) return { stem: compact, num: null, width: 0 };
+  return { stem: `${m[1]}#${m[3]}`, num: Number(m[2]), width: (m[2] as string).length };
+}
+
+export type NameMatch = "spelling" | "series" | "suffix" | "swapped" | "typo" | "single" | "part";
+
+export interface NameSimilarity {
+  /** 0..1, how much the two names point at one player. */
+  value: number;
+  kind: NameMatch | null;
+  reason: string | null;
+}
+
+/**
+ * How much two character names look like one player's: the same name written differently, a
+ * numbered series ("Miner 01" / "Miner 02", "689002" / "689006"), an alt suffix ("Bob" / "Bob Alt"),
+ * a single name inside a full one ("Quorks" / "Quorks Tadaruwa"), swapped parts or a typo.
+ * Short names need an exact pattern: "Py Te" and "Py Ta" are two players more often than not.
+ * `common` holds name parts many characters carry ("alexander", "skywalker"): sharing one of those
+ * says nothing.
+ */
+export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string>): NameSimilarity {
+  const none: NameSimilarity = { value: 0, kind: null, reason: null };
+  if (isPlaceholderName(a) || isPlaceholderName(b)) return none;
+  const pa = nameParts(a);
+  const pb = nameParts(b);
+  const ca = pa.join("");
+  const cb = pb.join("");
+  if (!ca || !cb || a.trim().toLowerCase() === b.trim().toLowerCase()) return none;
+  const found: NameSimilarity[] = [];
+  const add = (value: number, kind: NameMatch, reason: string) => found.push({ value, kind, reason });
+
+  // Same letters, different spacing, case or punctuation: "Py Te" / "PyTe" / "py-te".
+  if (ca === cb && ca.length >= 3)
+    add(0.95, "spelling", `the same name written differently (“${a}” / “${b}”)`);
+
+  // Numbered series. Pure numbers need three digits; a common word with random numbers
+  // ("shadow561" / "shadow442") is a weak hint only.
+  const na = numbering(pa);
+  const nb = numbering(pb);
+  // "Bob" / "Bob 2": the unnumbered name is the stem with the number at the end.
+  const numbered =
+    na.num !== null && nb.num !== null
+      ? na.stem === nb.stem
+      : na.num !== null
+        ? na.stem === `${nb.stem}#`
+        : nb.num !== null && nb.stem === `${na.stem}#`;
+  if (numbered) {
+    const base = na.stem.replace("#", "");
+    if (na.num === null || nb.num === null) {
+      if (base.length >= 3) add(0.9, "series", `the same name plus a number (“${a}” / “${b}”)`);
+    } else {
+      const delta = Math.abs(na.num - nb.num);
+      const wide = Math.max(na.width, nb.width);
+      if (base.length >= 3 || wide >= 3) {
+        if (delta <= 10) add(1, "series", `numbered series (“${a}” / “${b}”), numbers ${delta} apart`);
+        else if (delta <= 100)
+          add(0.75, "series", `numbered series (“${a}” / “${b}”), numbers ${delta} apart`);
+        // Further apart is a common word with random numbers ("Raven 463" / "Raven74").
+      }
+    }
+  }
+
+  // Alt suffix: the same name with "Alt", "Cyno", "Jr" … or a number word added.
+  const core = (p: string[]) => p.filter((t) => !ALT_WORDS.has(t) && !/^\d+$/.test(t) && !ROMAN[t]).join(" ");
+  const ka = core(pa);
+  const kb = core(pb);
+  if (ka && ka === kb && ka.replace(/ /g, "").length >= 3 && pa.length !== pb.length) {
+    const extra = (pa.length > pb.length ? pa : pb).filter((t) => !ka.split(" ").includes(t));
+    add(0.9, "suffix", `the same name with “${extra.join(" ")}” added`);
+  }
+
+  // Swapped parts: "Py Te" / "Te Py".
+  if (
+    pa.length > 1 &&
+    pa.length === pb.length &&
+    ca !== cb &&
+    [...pa].sort().join(" ") === [...pb].sort().join(" ")
+  )
+    add(0.85, "swapped", "the same name parts in a different order");
+
+  // One or two letters off, only where the name is long enough for that to be unusual.
+  // Not where only the numbers differ: "shadow561" / "shadow961" are two random numbers.
+  const dist = numbered ? 0 : levenshtein(ca, cb);
+  const short = Math.min(ca.length, cb.length);
+  if (dist > 0 && ((dist === 1 && short >= 5) || (dist === 2 && short >= 12)))
+    add(dist === 1 ? 0.75 : 0.5, "typo", `${dist} letter${dist === 1 ? "" : "s"} apart (“${a}” / “${b}”)`);
+
+  // A single name that is one part of a full name: "Quorks" / "Quorks Tadaruwa".
+  const [one, full] = pa.length === 1 ? [pa, pb] : pb.length === 1 ? [pb, pa] : [null, null];
+  if (one && full && full.length > 1 && full.includes(one[0] as string) && !common?.has(one[0] as string)) {
+    const len = (one[0] as string).length;
+    if (len >= 4) add(0.7, "single", `the single name “${one[0]}” is part of the other name`);
+    else if (len === 3) add(0.4, "single", `the short name “${one[0]}” is part of the other name`);
+  }
+
+  // A shared distinctive part between two full names.
+  if (pa.length > 1 && pb.length > 1) {
+    const shared = pa.filter((t) => t.length >= 5 && !/^\d+$/.test(t) && pb.includes(t) && !common?.has(t));
+    if (shared.length) add(0.4, "part", `shared name part “${shared[0]}”`);
+  }
+
+  return found.sort((x, y) => y.value - x.value)[0] ?? none;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -333,13 +470,14 @@ export function scoreAlt(f: AltFeatures): AltScore {
       });
   }
 
-  // 5. Similar names.
-  const n = nameSimilarity(f.nameA, f.nameB);
-  if (n.reason && n.value >= 0.5) {
+  // 5. Similar names. Never enough on its own (max 30 < ALT_MIN_SCORE): many players share a
+  // word, and number farms are sold on. Together with a second signal it is strong.
+  const n = nameSimilarity(f.nameA, f.nameB, f.commonNameParts);
+  if (n.reason && n.value >= 0.4) {
     signals.push({
       key: "name",
-      label: "Similar names",
-      points: round(SIGNAL_MAX.name * Math.min(1, (n.value - 0.4) / 0.6)),
+      label: n.kind === "series" ? "Numbered names" : "Similar names",
+      points: round(SIGNAL_MAX.name * n.value),
       max: SIGNAL_MAX.name,
       detail: n.reason,
     });
@@ -410,7 +548,11 @@ export function scoreAlt(f: AltFeatures): AltScore {
   const against = signals.filter((x) => x.points < 0).reduce((sum, x) => sum + x.points, 0);
   let note: string | undefined;
   let total = identity + activity;
-  if (identity < 5 && activity > ACTIVITY_ONLY_CAP) {
+  // A loosely similar name (a shared rare part, a typo) does not lift the cap; a series does.
+  const anchor = signals
+    .filter((x) => IDENTITY.includes(x.key) && (x.key !== "name" || x.points >= 20))
+    .reduce((sum, x) => sum + x.points, 0);
+  if (anchor < 5 && activity > ACTIVITY_ONLY_CAP) {
     total = identity + ACTIVITY_ONLY_CAP;
     note = `Held at ${ACTIVITY_ONLY_CAP} points for activity: flying together and similar hours alone fit any corp mate.`;
   }
