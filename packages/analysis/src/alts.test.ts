@@ -4,6 +4,7 @@ import {
   ALT_MIN_SCORE,
   type AltFeatures,
   altLevel,
+  careerOverlap,
   levenshtein,
   nameSimilarity,
   scoreAlt,
@@ -21,7 +22,6 @@ const base: AltFeatures = {
   killmailsB: 0,
   hoursA: flat,
   hoursB: flat,
-  corpLink: null,
 };
 const sync = (corpId: number, crowd = 2) => ({ corpId, join: true, leave: true, crowd, npc: false });
 
@@ -120,8 +120,70 @@ describe("group moves", () => {
 });
 
 describe("altLevel", () => {
-  it("splits listed scores into four steps", () => {
-    expect([25, 40, 55, 75].map(altLevel)).toEqual(["weak", "moderate", "strong", "very-strong"]);
+  it("splits listed scores into three steps", () => {
+    expect([40, 55, 75].map(altLevel)).toEqual(["moderate", "strong", "very-strong"]);
+  });
+});
+
+describe("friends are not alts", () => {
+  it("one corp joined together, plus fleets, stays unlisted", () => {
+    const r = scoreAlt({
+      ...base,
+      syncEvents: [{ corpId: 98000001, join: true, leave: false, crowd: 2, npc: false, joinTight: true }],
+      sharedKills: 40,
+      sharedGangs: { small: 5, mid: 35 },
+      killmailsA: 187,
+      killmailsB: 120,
+      sharedCorps: [{ corpId: 98000001, corpName: "Friends", members: 15, overlapDays: 1100, role: null }],
+    });
+    expect(r.score).toBeLessThan(ALT_MIN_SCORE);
+  });
+
+  it("passing through a service corp on the same day counts for almost nothing", () => {
+    const r = scoreAlt({
+      ...base,
+      syncEvents: [
+        { corpId: 1465050528, join: true, leave: true, crowd: 2, npc: false, joinTight: false, brief: true },
+      ],
+    });
+    expect(r.score).toBeLessThan(5);
+  });
+});
+
+describe("small corps together", () => {
+  const corp = (members: number, overlapDays: number, role: "ceo" | "creator" | null = null) => ({
+    corpId: 98000001,
+    corpName: "Holding",
+    members,
+    overlapDays,
+    role,
+  });
+
+  it("years in a five-man corp the other runs is listed", () => {
+    const r = scoreAlt({ ...base, sharedCorps: [corp(5, 3650, "ceo")] });
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+    expect(r.signals[0]?.key).toBe("corp");
+  });
+
+  it("a big corp says nothing, a fresh member of a tiny one little", () => {
+    expect(scoreAlt({ ...base, sharedCorps: [corp(40, 3650, "ceo")] }).signals).toEqual([]);
+    expect(scoreAlt({ ...base, sharedCorps: [corp(3, 7)] }).score).toBeLessThan(ALT_MIN_SCORE);
+  });
+
+  it("moving in sync within minutes beats the 48 h window", () => {
+    const ev = (tight: boolean) =>
+      Array.from({ length: 2 }, (_, i) => ({
+        corpId: 98000001 + i,
+        join: true,
+        leave: true,
+        crowd: 2,
+        npc: false,
+        joinTight: tight,
+        leaveTight: tight,
+      }));
+    expect(scoreAlt({ ...base, syncEvents: ev(true) }).score).toBeGreaterThan(
+      scoreAlt({ ...base, syncEvents: ev(false) }).score,
+    );
   });
 });
 
@@ -131,5 +193,58 @@ describe("name similarity", () => {
     expect(nameSimilarity("Big Bob", "Big Bob 2").value).toBe(1);
     expect(nameSimilarity("Alice Smith", "Bob Jones").reason).toBeNull();
     expect(levenshtein("kitten", "sitting")).toBe(3);
+  });
+});
+
+describe("one switch, not two", () => {
+  it("leaving one corp and joining the next at once counts once", () => {
+    const t = 1_400_000_000;
+    const switchOnce = scoreAlt({
+      ...base,
+      syncEvents: [
+        { corpId: 98000001, join: false, leave: true, crowd: 2, npc: false, leaveTight: true, leaveAt: t },
+        { corpId: 98000002, join: true, leave: false, crowd: 2, npc: false, joinTight: true, joinAt: t + 60 },
+      ],
+    });
+    const leaveOnly = scoreAlt({
+      ...base,
+      syncEvents: [
+        { corpId: 98000001, join: false, leave: true, crowd: 2, npc: false, leaveTight: true, leaveAt: t },
+      ],
+    });
+    expect(switchOnce.score).toBe(leaveOnly.score);
+  });
+});
+
+describe("separate careers", () => {
+  const Y = 365 * 86_400;
+  const now = 20 * Y;
+
+  it("measures time in the same player corp against time both were in player corps", () => {
+    const c = careerOverlap(
+      [{ corporationId: 98000001, start: 0, end: 10 * Y }],
+      [
+        { corporationId: 98000001, start: 2 * Y, end: 4 * Y },
+        { corporationId: 98000002, start: 4 * Y, end: null },
+        { corporationId: 1000107, start: 0, end: 2 * Y },
+      ],
+      now,
+    );
+    expect(Math.round(c.bothDays / 365)).toBe(8);
+    expect(Math.round(c.togetherDays / 365)).toBe(2);
+  });
+
+  it("friends who met for a while lose points; a follower keeps them", () => {
+    const f = {
+      ...base,
+      sharedCorps: [
+        { corpId: 98000001, corpName: "Crew", members: 5, overlapDays: 1000, role: "ceo" as const },
+      ],
+    };
+    const apart = scoreAlt({ ...f, career: { bothDays: 5000, togetherDays: 1000 } });
+    const follower = scoreAlt({ ...f, career: { bothDays: 3000, togetherDays: 2600 } });
+    expect(apart.signals.map((x) => x.key)).toContain("apart");
+    expect(apart.score).toBeLessThan(follower.score);
+    expect(follower.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
   });
 });

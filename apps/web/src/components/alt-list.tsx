@@ -14,7 +14,6 @@ const LEVEL = {
   },
   strong: { label: "strong indication", className: "bg-red-500/15 text-red-700 dark:text-red-300" },
   moderate: { label: "moderate", className: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
-  weak: { label: "weak", className: "text-muted-foreground" },
 } as const;
 
 /** Score → verdict wording; deliberately cautious. Below ALT_MIN_SCORE nothing is claimed. */
@@ -29,10 +28,11 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
       <div className="flex gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
         <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
         <p>
-          Scores combine public signals – synchronous corp moves, creation date, shared killmails, active
-          hours, names and corp structure. They are <strong>indications, not proof</strong>: friends who
-          always move and fly together look the same. Candidates below {ALT_MIN_SCORE} points are not listed;
-          flying together and similar hours alone count at most 20. Expand an entry to see why it was listed.
+          Scores combine public signals – synchronous corp moves, time together in small corps, creation date,
+          shared killmails, being in the same place, active hours and names. They are{" "}
+          <strong>indications, not proof</strong>: friends who always move and fly together look the same.
+          Candidates below {ALT_MIN_SCORE} points are not listed; flying together, the same place and similar
+          hours alone count at most 20. Expand an entry to see why it was listed.
         </p>
       </div>
       {candidates.length === 0 ? (
@@ -66,11 +66,14 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
                       </div>
                     </div>
                     <div className="hidden flex-wrap justify-end gap-1 md:flex">
-                      {c.signals.slice(0, 3).map((s) => (
-                        <Badge key={s.key} variant="secondary" className="text-[10px]">
-                          {s.label}
-                        </Badge>
-                      ))}
+                      {c.signals
+                        .filter((s) => s.points > 0)
+                        .slice(0, 3)
+                        .map((s) => (
+                          <Badge key={s.key} variant="secondary" className="text-[10px]">
+                            {s.label}
+                          </Badge>
+                        ))}
                     </div>
                     <Badge variant="outline" className={cn("shrink-0", b.className)}>
                       {b.label}
@@ -106,11 +109,17 @@ export function SignalTable({ signals, note }: { signals: Signal[]; note?: strin
               <td className="w-48 py-1 pr-3 font-medium whitespace-nowrap">{s.label}</td>
               <td className="w-28 py-1 pr-3">
                 <div className="flex items-center gap-2">
-                  <span className="w-9 text-right text-xs tabular-nums">+{Math.round(s.points)}</span>
+                  <span className="w-9 text-right text-xs tabular-nums">
+                    {s.points < 0 ? "−" : "+"}
+                    {Math.abs(Math.round(s.points))}
+                  </span>
                   <div className="h-1.5 w-14 overflow-hidden rounded-full bg-muted">
                     <div
-                      className="h-full rounded-full bg-[var(--series-1)]"
-                      style={{ width: `${(s.points / s.max) * 100}%` }}
+                      className={cn(
+                        "h-full rounded-full",
+                        s.points < 0 ? "bg-red-500/70" : "bg-[var(--series-1)]",
+                      )}
+                      style={{ width: `${(Math.abs(s.points) / s.max) * 100}%` }}
                     />
                   </div>
                 </div>

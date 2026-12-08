@@ -3,7 +3,10 @@ import {
   ALT_MIN_SCORE,
   type AltFeatures,
   type AltScore,
+  type CareerStint,
+  careerOverlap,
   nameSimilarity,
+  type SharedCorp,
   type SyncEvent,
   scoreAlt,
 } from "@evetrace/analysis";
@@ -12,8 +15,13 @@ import { cacheLife, cacheTag } from "next/cache";
 import { all, ftsQuery } from "./db";
 
 const WINDOW = 48 * 3600;
+/** Two moves this close were most likely made by one player at one keyboard. */
+const TIGHT = 15 * 60;
+/** Both stints shorter than this: passing through a service or transit corp. */
+const BRIEF = 3 * 86_400;
 const DAY = 86_400;
-const SMALL_CORP = 5;
+/** Corps up to this size count as "small" for shared membership. */
+const SMALL_CORP = 25;
 
 export interface Profile {
   id: number;
@@ -84,6 +92,10 @@ export function loadProfiles(ids: number[]): Map<number, Profile> {
   return out;
 }
 
+/** Both stints in the corp were shorter than {@link BRIEF}. */
+const BRIEF_BOTH = `(coalesce(m.end_date, unixepoch()) - m.start_date < ${BRIEF}
+            and coalesce(o.end_date, unixepoch()) - o.start_date < ${BRIEF})`;
+
 /**
  * Join/leave events the main shares with other characters in player corps (±48 h), with the
  * size of the crowd that moved in the same window so block moves get discounted.
@@ -110,10 +122,14 @@ export function syncEventsMany(
     rid: number;
     kind: "j" | "l";
     crowd: number;
+    tight: number;
+    brief: number;
+    at: number;
   }>(
     `select m.character_id main, o.character_id other, m.corporation_id corp, m.record_id rid, 'j' kind,
             (select count(distinct x.character_id) from char_corp_history x
-              where x.corporation_id = m.corporation_id and x.start_date between m.start_date - ${WINDOW} and m.start_date + ${WINDOW}) crowd
+              where x.corporation_id = m.corporation_id and x.start_date between m.start_date - ${WINDOW} and m.start_date + ${WINDOW}) crowd,
+            abs(o.start_date - m.start_date) <= ${TIGHT} tight, ${BRIEF_BOTH} brief, m.start_date at
      from char_corp_history m
      join char_corp_history o on o.corporation_id = m.corporation_id and o.character_id != m.character_id
        and o.start_date between m.start_date - ${WINDOW} and m.start_date + ${WINDOW}
@@ -121,7 +137,8 @@ export function syncEventsMany(
      union all
      select m.character_id, o.character_id, m.corporation_id, m.record_id, 'l',
             (select count(distinct x.character_id) from char_corp_history x
-              where x.corporation_id = m.corporation_id and x.end_date between m.end_date - ${WINDOW} and m.end_date + ${WINDOW})
+              where x.corporation_id = m.corporation_id and x.end_date between m.end_date - ${WINDOW} and m.end_date + ${WINDOW}),
+            abs(o.end_date - m.end_date) <= ${TIGHT}, ${BRIEF_BOTH}, m.end_date
      from char_corp_history m
      join char_corp_history o on o.corporation_id = m.corporation_id and o.character_id != m.character_id
        and o.end_date between m.end_date - ${WINDOW} and m.end_date + ${WINDOW}
@@ -148,8 +165,16 @@ export function syncEventsMany(
       crowd: Number.POSITIVE_INFINITY,
       npc: false,
     };
-    if (r.kind === "j") e.join = true;
-    else e.leave = true;
+    if (r.kind === "j") {
+      e.join = true;
+      e.joinAt = r.at;
+      e.joinTight = Boolean(e.joinTight) || Boolean(r.tight);
+    } else {
+      e.leave = true;
+      e.leaveAt = r.at;
+      e.leaveTight = Boolean(e.leaveTight) || Boolean(r.tight);
+    }
+    e.brief = Boolean(r.brief);
     e.crowd = Math.min(e.crowd, r.crowd);
     evs.set(r.rid, e);
   }
@@ -211,38 +236,100 @@ export function sharedKillsByGang(
   );
 }
 
-type CorpLink = NonNullable<AltFeatures["corpLink"]>;
-
-/** Small corps where one of the two is CEO/creator and the other was a member. */
-const MEMBERS = "coalesce(member_count_esi, member_count_tracked)";
-const SMALL = `is_npc = 0 and ${MEMBERS} <= ${SMALL_CORP}`;
-
-function corpLinks(mainId: number): Map<number, CorpLink> {
-  const out = new Map<number, CorpLink>();
-  const rows = all<{
+/**
+ * Small player corps (1–25 members per ESI) the main shared with others, with the time they were
+ * members at once and whether one of the two is the corp's CEO or creator.
+ */
+function sharedCorps(mainId: number, others: number[] | null): Map<number, SharedCorp[]> {
+  const restrict = others ? `and o.character_id in (${list(others)})` : "";
+  const out = new Map<number, SharedCorp[]>();
+  for (const r of all<{
     other: number;
     corpId: number;
     corpName: string | null;
-    role: "ceo" | "creator";
     members: number;
+    overlap: number;
+    role: SharedCorp["role"];
   }>(
-    `-- main leads/founded a small corp: everyone who was ever in it
-     select h.character_id other, c.id corpId, c.name corpName, c.role, c.members
-     from (select id, name, 'ceo' role, ${MEMBERS} members from corporations where ceo_id = @id and ${SMALL}
-           union all
-           select id, name, 'creator', ${MEMBERS} from corporations where creator_id = @id and coalesce(ceo_id, 0) != @id and ${SMALL}) c
-     join char_corp_history h on h.corporation_id = c.id
-     where h.character_id != @id
-     union all
-     -- main was in a small corp led/founded by someone else
-     select case when c.ceo_id != @id then c.ceo_id else c.creator_id end, c.id, c.name,
-            case when c.ceo_id != @id then 'ceo' else 'creator' end, ${MEMBERS}
-     from char_corp_history h join corporations c on c.id = h.corporation_id
-     where h.character_id = @id and ${SMALL} and (c.ceo_id != @id or c.creator_id != @id)`,
-    { id: mainId },
-  );
-  for (const r of rows) if (r.other && r.other !== mainId && !out.has(r.other)) out.set(r.other, r);
+    `select o.character_id other, c.id corpId, c.name corpName, c.member_count_esi members,
+            sum(max(0, min(coalesce(m.end_date, unixepoch()), coalesce(o.end_date, unixepoch()))
+                       - max(m.start_date, o.start_date))) overlap,
+            case when c.ceo_id in (m.character_id, o.character_id) then 'ceo'
+                 when c.creator_id in (m.character_id, o.character_id) then 'creator' end role
+     from char_corp_history m
+     join corporations c on c.id = m.corporation_id and c.is_npc = 0
+       and c.member_count_esi between 1 and ${SMALL_CORP}
+     join char_corp_history o on o.corporation_id = m.corporation_id and o.character_id != m.character_id
+       and o.is_deleted = 0
+       and o.start_date < coalesce(m.end_date, unixepoch()) and coalesce(o.end_date, unixepoch()) > m.start_date
+     where m.character_id = ? and m.is_deleted = 0 ${restrict}
+     group by o.character_id, c.id
+     limit 2000`,
+    mainId,
+    ...(others ?? []),
+  )) {
+    const arr = out.get(r.other) ?? [];
+    arr.push({
+      corpId: r.corpId,
+      corpName: r.corpName,
+      members: r.members,
+      overlapDays: r.overlap / DAY,
+      role: r.role,
+    });
+    out.set(r.other, arr);
+  }
   return out;
+}
+
+/** Corp stints per character, for the separate-careers check. */
+function careers(ids: number[]): Map<number, CareerStint[]> {
+  const out = new Map<number, CareerStint[]>();
+  for (const r of all<{ id: number; corp: number; start: number; end: number | null }>(
+    `select character_id id, corporation_id corp, start_date start, end_date "end"
+     from char_corp_history where character_id in (${list(ids)})`,
+    ...ids,
+  )) {
+    const arr = out.get(r.id) ?? [];
+    arr.push({ corporationId: r.corp, start: r.start, end: r.end });
+    out.set(r.id, arr);
+  }
+  return out;
+}
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+/** How far back the main's killmails are read for {@link nearby}. */
+const NEARBY_KILLMAILS = 2000;
+
+/**
+ * Occasions (system, half hour) on which another character shows up on a different small-gang
+ * killmail (≤ 15 attackers) in the same system within 30 minutes of the main, on the same side
+ * (both attackers or both victims). Killmails the two share are left to the "fly together" signal.
+ */
+function nearby(mainId: number, others: number[] | null, limit = 40): Map<number, number> {
+  const params: Record<string, number> = { id: mainId };
+  for (const [i, o] of (others ?? []).entries()) params[`o${i}`] = o;
+  const restrict = others?.length
+    ? `and o.character_id in (${others.map((_, i) => `@o${i}`).join(",")})`
+    : others
+      ? "and 0"
+      : "";
+  return new Map(
+    all<{ other: number; n: number }>(
+      `select o.character_id other, count(distinct k2.solar_system_id || ':' || (k2.time / 1800)) n
+       from (select killmail_id, is_victim from killmail_participants
+             where character_id = @id order by time desc limit ${NEARBY_KILLMAILS}) m
+       join killmails k1 on k1.id = m.killmail_id and k1.attacker_count <= 15
+       join killmails k2 on k2.solar_system_id = k1.solar_system_id
+         and k2.time between k1.time - 1800 and k1.time + 1800 and k2.id != k1.id and k2.attacker_count <= 15
+       join killmail_participants o on o.killmail_id = k2.id and o.character_id is not null
+         and o.character_id != @id and o.is_victim = m.is_victim
+       where not exists (select 1 from killmail_participants x where x.killmail_id = k2.id and x.character_id = @id)
+         ${restrict}
+       group by o.character_id order by n desc limit ${limit}`,
+      params,
+    ).map((r) => [r.other, r.n]),
+  );
 }
 
 function features(
@@ -250,7 +337,9 @@ function features(
   b: Profile,
   sync: SyncEvent[] | undefined,
   shared: SharedKills | number | undefined,
-  link: CorpLink | undefined,
+  corps?: SharedCorp[],
+  near?: number,
+  career?: AltFeatures["career"],
 ): AltFeatures {
   const s = typeof shared === "number" ? { n: shared } : shared;
   return {
@@ -265,7 +354,9 @@ function features(
     killmailsB: b.killmailsKnown ? b.killmails : null,
     hoursA: a.hours,
     hoursB: b.hours,
-    corpLink: link ?? null,
+    sharedCorps: corps,
+    nearby: near,
+    career,
   };
 }
 
@@ -289,8 +380,9 @@ export async function getAltCandidates(id: number, limit = 30): Promise<AltCandi
 
   const sync = syncEvents(id, null);
   const shared = sharedKillsByGang(id, null, 40);
-  const links = corpLinks(id);
-  const cands = new Set<number>([...sync.keys(), ...shared.keys(), ...links.keys()]);
+  const corps = sharedCorps(id, null);
+  const near = nearby(id, null);
+  const cands = new Set<number>([...sync.keys(), ...shared.keys(), ...corps.keys(), ...near.keys()]);
 
   // Created within ±2 days and shared at least one player corp at some point.
   if (main.birthday)
@@ -322,11 +414,18 @@ export async function getAltCandidates(id: number, limit = 30): Promise<AltCandi
 
   const ids = [...cands].slice(0, 600);
   const profiles = loadProfiles(ids);
+  // "Same place" for every candidate, not just the main's top 40, so A→B and B→A agree.
+  const nearAll = new Map([...near, ...nearby(id, ids, ids.length)]);
+  const stints = careers([id, ...ids]);
+  const now = nowSec();
   const out: AltCandidate[] = [];
   for (const cid of ids) {
     const p = profiles.get(cid);
     if (!p?.name) continue;
-    const s = scoreAlt(features(main, p, sync.get(cid), shared.get(cid), links.get(cid)));
+    const career = careerOverlap(stints.get(id) ?? [], stints.get(cid) ?? [], now);
+    const s = scoreAlt(
+      features(main, p, sync.get(cid), shared.get(cid), corps.get(cid), nearAll.get(cid), career),
+    );
     if (s.score < ALT_MIN_SCORE) continue;
     out.push({
       ...s,
@@ -349,6 +448,8 @@ export interface PairScore extends AltScore {
 /** All pairwise scores for a small set of characters (compare page). */
 export function scorePairs(ids: number[]): PairScore[] {
   const profiles = loadProfiles(ids);
+  const stints = careers(ids);
+  const now = nowSec();
   const out: PairScore[] = [];
   for (let i = 0; i < ids.length; i++) {
     const a = profiles.get(ids[i] as number);
@@ -356,14 +457,25 @@ export function scorePairs(ids: number[]): PairScore[] {
     const others = ids.slice(i + 1);
     const sync = syncEvents(a.id, others);
     const shared = sharedKillsByGang(a.id, others);
-    const links = corpLinks(a.id);
+    const corps = sharedCorps(a.id, others);
+    const near = nearby(a.id, others);
     for (const bid of others) {
       const b = profiles.get(bid);
       if (!b) continue;
       out.push({
         a: a.id,
         b: b.id,
-        ...scoreAlt(features(a, b, sync.get(bid), shared.get(bid), links.get(bid))),
+        ...scoreAlt(
+          features(
+            a,
+            b,
+            sync.get(bid),
+            shared.get(bid),
+            corps.get(bid),
+            near.get(bid),
+            careerOverlap(stints.get(a.id) ?? [], stints.get(b.id) ?? [], now),
+          ),
+        ),
       });
     }
   }
@@ -421,7 +533,7 @@ export async function getCorpAltClusters(
       const k = shared.get(key);
       const close = a.birthday && b.birthday && Math.abs(a.birthday - b.birthday) < 3 * DAY;
       if (!s && !k && !close && !(a.name && b.name && nameSimilarity(a.name, b.name).reason)) continue;
-      const r = scoreAlt(features(a, b, s, k, undefined));
+      const r = scoreAlt(features(a, b, s, k));
       if (r.score >= threshold)
         edges.push({ a: a.id, b: b.id, score: r.score, reasons: r.signals.map((x) => x.label) });
     }
