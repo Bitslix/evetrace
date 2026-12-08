@@ -133,24 +133,36 @@ export interface MemberRow {
 
 export const MEMBER_PAGE_SIZE = 100;
 
-/** Port of the old /list/corp/char/{current|joined|departed} fragments. */
+/** Longest name filter accepted; EVE character names are at most 37 characters. */
+export const MEMBER_QUERY_MAX = 40;
+
+/**
+ * Port of the old /list/corp/char/{current|joined|departed} fragments. `query` keeps only names
+ * containing it (case-insensitive), so a search reaches members beyond the loaded pages.
+ */
 export async function getCorporationMembers(
   id: number,
   list: MemberListKind,
   page: number,
+  query = "",
 ): Promise<MemberRow[]> {
   "use cache";
   cacheTag(`corporation:${id}`);
   cacheLife("minutes");
   const offset = Math.max(0, page - 1) * MEMBER_PAGE_SIZE;
+  const q = query.trim().slice(0, MEMBER_QUERY_MAX);
+  // LIKE with % and _ taken literally; SQLite's LIKE ignores ASCII case.
+  const nameFilter = q ? `and c.name like ? escape '\\'` : "";
+  const nameArgs = q ? [`%${q.replace(/[\\%_]/g, "\\$&")}%`] : [];
   if (list === "current") {
     return all<MemberRow>(
       `select c.id, c.name, c.security_status, c.birthday, c.is_biomassed, c.last_killmail_at,
               (select max(h.start_date) from char_corp_history h where h.character_id = c.id and h.corporation_id = c.corporation_id) start_date,
               null end_date
-       from characters c where c.corporation_id = ? and c.is_biomassed = 0
+       from characters c where c.corporation_id = ? and c.is_biomassed = 0 ${nameFilter}
        order by start_date desc nulls last, c.name limit ? offset ?`,
       id,
+      ...nameArgs,
       MEMBER_PAGE_SIZE,
       offset,
     );
@@ -160,8 +172,9 @@ export async function getCorporationMembers(
   return all<MemberRow>(
     `select c.id, c.name, c.security_status, c.birthday, c.is_biomassed, c.last_killmail_at, h.start_date, h.end_date
      from char_corp_history h join characters c on c.id = h.character_id
-     where h.corporation_id = ? ${where} order by ${order} limit ? offset ?`,
+     where h.corporation_id = ? ${where} ${nameFilter} order by ${order} limit ? offset ?`,
     id,
+    ...nameArgs,
     MEMBER_PAGE_SIZE,
     offset,
   );

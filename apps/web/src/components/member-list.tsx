@@ -1,12 +1,13 @@
 "use client";
 
-import { LoaderCircleIcon } from "lucide-react";
-import { useState } from "react";
+import { LoaderCircleIcon, SearchIcon, XIcon } from "lucide-react";
+import { useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { EntityLink } from "@/components/entity/entity-link";
 import { SecStatus } from "@/components/sec-status";
 import { TimeAgo } from "@/components/time-ago";
 import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { MemberListKind, MemberRow } from "@/lib/data/corporations";
 import { fmtDate, fmtDuration } from "@/lib/format";
@@ -20,7 +21,15 @@ const LABELS: Record<MemberListKind, string> = {
   departed: "Departed",
 };
 
-/** Member lists with "load more" paging via /api/v2/corporation/[id]/members. */
+/** Loaded rows are kept per list and name filter: "current" and "current|bob" are separate. */
+function keyOf(kind: MemberListKind, q: string): string {
+  return q ? `${kind}|${q.toLowerCase()}` : kind;
+}
+
+/**
+ * Member lists with "load more" paging via /api/v2/corporation/[id]/members. The name filter is
+ * applied by the server, so it also finds members on pages not loaded yet.
+ */
 export function MemberList({
   corpId,
   lists,
@@ -35,50 +44,102 @@ export function MemberList({
   counts: Partial<Record<MemberListKind, number>>;
 }) {
   const [list, setList] = useState(initialList);
+  // What is typed, and the filter in use (trimmed, applied a moment after typing stops).
+  const [query, setQuery] = useState("");
+  const [term, setTerm] = useState("");
+  const typing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Everything below is kept per list and filter, so switching back shows what was loaded.
   const [rows, setRows] = useState<Record<string, MemberRow[]>>({ [initialList]: initialRows });
   const [pages, setPages] = useState<Record<string, number>>({ [initialList]: 1 });
   const [done, setDone] = useState<Record<string, boolean>>({
     [initialList]: initialRows.length < PAGE_SIZE,
   });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
-  async function load(kind: MemberListKind, page: number) {
-    setLoading(true);
+  async function load(kind: MemberListKind, q: string, page: number) {
+    const k = keyOf(kind, q);
+    setLoading((l) => ({ ...l, [k]: true }));
     setError(null);
     try {
-      const res = await fetch(`/api/v2/corporation/${corpId}/members?list=${kind}&page=${page}`);
+      const params = new URLSearchParams({ list: kind, page: String(page) });
+      if (q) params.set("q", q);
+      const res = await fetch(`/api/v2/corporation/${corpId}/members?${params}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as { rows: MemberRow[] };
-      setRows((r) => ({ ...r, [kind]: page === 1 ? json.rows : [...(r[kind] ?? []), ...json.rows] }));
-      setPages((p) => ({ ...p, [kind]: page }));
-      setDone((d) => ({ ...d, [kind]: json.rows.length < PAGE_SIZE }));
+      setRows((r) => ({ ...r, [k]: page === 1 ? json.rows : [...(r[k] ?? []), ...json.rows] }));
+      setPages((p) => ({ ...p, [k]: page }));
+      setDone((d) => ({ ...d, [k]: json.rows.length < PAGE_SIZE }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      setLoading((l) => ({ ...l, [k]: false }));
     }
   }
 
-  function select(kind: MemberListKind) {
+  function show(kind: MemberListKind, q: string) {
     setList(kind);
-    if (!rows[kind]) void load(kind, 1);
+    setTerm(q);
+    const k = keyOf(kind, q);
+    if (!rows[k] && !loading[k]) void load(kind, q, 1);
+  }
+
+  function search(value: string) {
+    setQuery(value);
+    clearTimeout(typing.current);
+    typing.current = setTimeout(() => show(list, value.trim()), 250);
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const current = rows[list] ?? [];
+  const key = keyOf(list, term);
+  const current = rows[key] ?? [];
+  const busy = loading[key] ?? false;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-1.5 px-4 pt-4">
+      <div className="flex flex-wrap items-center gap-1.5 px-4 pt-4">
         {lists.map((k) => (
-          <Button key={k} size="sm" variant={k === list ? "default" : "outline"} onClick={() => select(k)}>
+          <Button
+            key={k}
+            size="sm"
+            variant={k === list ? "default" : "outline"}
+            onClick={() => show(k, term)}
+          >
             {LABELS[k]}
             {counts[k] !== undefined && (
               <span className="tabular-nums text-xs opacity-70">{counts[k]?.toLocaleString("en-US")}</span>
             )}
           </Button>
         ))}
+        <InputGroup className="ml-auto w-full bg-background sm:w-56">
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
+            type="text"
+            enterKeyHint="search"
+            value={query}
+            maxLength={40}
+            onChange={(e) => search(e.target.value)}
+            placeholder="Filter by name"
+            aria-label="Filter members by name"
+          />
+          {query && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                size="icon-xs"
+                aria-label="Clear filter"
+                onClick={() => {
+                  clearTimeout(typing.current);
+                  setQuery("");
+                  show(list, "");
+                }}
+              >
+                <XIcon />
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
       </div>
       <Table>
         <TableHeader>
@@ -120,12 +181,18 @@ export function MemberList({
               </TableCell>
             </TableRow>
           ))}
-          {current.length === 0 && !loading && (
+          {current.length === 0 && !busy && rows[key] && (
             <TableRow>
               <TableCell colSpan={7} className="whitespace-normal">
-                <EmptyState title="No characters known for this list yet">
-                  Members are found through killmails, page visits and employment histories.
-                </EmptyState>
+                {term ? (
+                  <EmptyState title={`No ${LABELS[list].toLowerCase()} characters match “${term}”`}>
+                    The filter looks for the text anywhere in a name.
+                  </EmptyState>
+                ) : (
+                  <EmptyState title="No characters known for this list yet">
+                    Members are found through killmails, page visits and employment histories.
+                  </EmptyState>
+                )}
               </TableCell>
             </TableRow>
           )}
@@ -133,9 +200,9 @@ export function MemberList({
       </Table>
       <div className="flex items-center justify-center gap-3 pb-4">
         {error && <span className="text-sm text-red-700 dark:text-red-400">Failed to load: {error}</span>}
-        {loading && <LoaderCircleIcon className="size-4 animate-spin text-primary" />}
-        {!done[list] && !loading && rows[list] && (
-          <Button variant="outline" size="sm" onClick={() => load(list, (pages[list] ?? 1) + 1)}>
+        {busy && <LoaderCircleIcon className="size-4 animate-spin text-primary" />}
+        {!done[key] && !busy && rows[key] && (
+          <Button variant="outline" size="sm" onClick={() => load(list, term, (pages[key] ?? 1) + 1)}>
             Load more
           </Button>
         )}
