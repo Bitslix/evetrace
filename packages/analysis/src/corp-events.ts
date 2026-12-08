@@ -28,13 +28,29 @@ export interface MassMove {
 export interface MassMoveOptions {
   /** Moves within this many seconds of the first move form one event. */
   windowSeconds?: number;
-  /** Minimum number of characters for an event. */
+  /** Minimum number of characters for an event (floor; see `requiredCount`). */
   minCount?: number;
   /** Corporations never considered as "other side" (NPC corps, Doomheim). */
   ignoreCorp?: (corpId: number) => boolean;
+  /**
+   * Characters a candidate event (already ≥ minCount) needs to count, e.g. scaled by the
+   * corporation's size at that time. Defaults to minCount.
+   */
+  requiredCount?: (candidate: Omit<MassMove, "characterIds"> & { count: number }) => number;
 }
 
 const DEFAULTS = { windowSeconds: 3 * 86_400, minCount: 5 };
+
+/** Share of a corporation that has to move as one block to count as a mass move. */
+export const MASS_MOVE_SHARE = 0.5;
+
+/**
+ * Characters needed for a mass move in a corporation of `size` members: half the corp,
+ * but never fewer than `floor` (5 of 10, 50 of 100, 750 of 1,500 …).
+ */
+export function massMoveThreshold(size: number, floor = DEFAULTS.minCount, share = MASS_MOVE_SHARE): number {
+  return Math.max(floor, Math.ceil(size * share));
+}
 
 /**
  * Cluster moves per (corp, other corp) pair. A cluster starts at a move and absorbs every
@@ -77,15 +93,18 @@ export function detectMassMoves(transitions: Transition[], options: MassMoveOpti
       while (j + 1 < g.moves.length && (g.moves[j + 1] as Transition).at - first.at <= windowSeconds) j++;
       const cluster = g.moves.slice(i, j + 1);
       const chars = [...new Set(cluster.map((m) => m.characterId))];
-      if (chars.length >= minCount)
-        out.push({
-          type: g.type,
-          corporationId: g.corp,
-          otherCorpId: g.other,
-          start: first.at,
-          end: (cluster[cluster.length - 1] as Transition).at,
-          characterIds: chars,
-        });
+      const candidate = {
+        type: g.type,
+        corporationId: g.corp,
+        otherCorpId: g.other,
+        start: first.at,
+        end: (cluster[cluster.length - 1] as Transition).at,
+      };
+      if (
+        chars.length >= minCount &&
+        chars.length >= (options.requiredCount?.({ ...candidate, count: chars.length }) ?? minCount)
+      )
+        out.push({ ...candidate, characterIds: chars });
       i = j + 1;
     }
   }

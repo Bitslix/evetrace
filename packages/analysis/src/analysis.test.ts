@@ -1,7 +1,7 @@
 import { DOOMHEIM_CORP_ID } from "@evetrace/shared";
 import { describe, expect, it } from "vitest";
 import { cosineSimilarity, estimateTimezone } from "./activity";
-import { detectMassMoves } from "./corp-events";
+import { detectMassMoves, massMoveThreshold } from "./corp-events";
 import { deriveEndDates } from "./history";
 import { membershipSeries } from "./series";
 
@@ -71,6 +71,21 @@ describe("detectMassMoves", () => {
     expect(detectMassMoves(spread)).toHaveLength(0);
     const npc = [1, 2, 3, 4, 5].map((c) => move(c, 1000167, 98000002, 1_000_000));
     expect(detectMassMoves(npc, { ignoreCorp: (id) => id < 2_000_000 })).toHaveLength(0);
+  });
+
+  it("scales the threshold with the corporation's size", () => {
+    expect(massMoveThreshold(4)).toBe(5);
+    expect(massMoveThreshold(10)).toBe(5);
+    expect(massMoveThreshold(100)).toBe(50);
+    expect(massMoveThreshold(12_000)).toBe(6000);
+
+    const t = [1, 2, 3, 4, 5].map((c) => move(c, 98000001, 98000002, 1_000_000));
+    const sizes: Record<number, number> = { 98000001: 12_000, 98000002: 8 };
+    const events = detectMassMoves(t, {
+      requiredCount: (e) => massMoveThreshold(sizes[e.corporationId] ?? 0),
+    });
+    // 5 of 12,000 leaving is no exodus; 5 joining a corp of 8 is a mass join.
+    expect(events.map((e) => e.type)).toEqual(["mass_join"]);
   });
 });
 
