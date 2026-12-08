@@ -100,6 +100,19 @@ export class EsiClient {
     }
   }
 
+  /** Error responses since the last {@link takeErrors}, by "METHOD /route/{id}/ status". */
+  private errors = new Map<string, number>();
+
+  /**
+   * Error responses (4xx/5xx, which cost ESI's error budget) counted since the last call, then
+   * reset: tells which route spends the budget.
+   */
+  takeErrors(): Map<string, number> {
+    const out = this.errors;
+    this.errors = new Map();
+    return out;
+  }
+
   /** Requests currently on the wire and waiting for a slot. */
   get load(): { active: number; waiting: number } {
     return { active: this.active, waiting: this.waiting.length };
@@ -189,6 +202,10 @@ export class EsiClient {
     }
 
     this.inspectLimits(res, route);
+    if (res.status >= 400) {
+      const key = `${method} ${route} ${res.status}`;
+      this.errors.set(key, (this.errors.get(key) ?? 0) + 1);
+    }
     const expiresHeader = res.headers.get("expires");
     const expires = expiresHeader ? new Date(expiresHeader) : undefined;
 

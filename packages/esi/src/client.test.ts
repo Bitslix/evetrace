@@ -67,6 +67,20 @@ describe("EsiClient", () => {
     expect(r.status).toBe(404);
   });
 
+  it("counts error responses per route until they are taken", async () => {
+    const { fn } = mockFetch([
+      { status: 404, body: {} },
+      { status: 404, body: {} },
+      { status: 200, body: {} },
+    ]);
+    const esi = new EsiClient({ userAgent: "t", fetchImpl: fn });
+    await esi.character(1);
+    await esi.character(2);
+    await esi.status();
+    expect([...esi.takeErrors()]).toEqual([["GET /characters/{id}/ 404", 2]]);
+    expect(esi.takeErrors().size).toBe(0);
+  });
+
   it("keeps at most maxInFlight requests on the wire", async () => {
     let live = 0;
     let peak = 0;

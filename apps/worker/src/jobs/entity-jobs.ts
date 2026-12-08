@@ -21,7 +21,22 @@ export const refreshAllianceJob = defineJob<{ id: number }>({
   run: ({ id }, ctx) => refreshAlliance(ctx, id),
 });
 
-/** Replaces update_corporations.js: never-fetched corps first, then anything older than a day. */
+/** Corporations fetched per corporation-sweep run, and the part kept for refreshing known ones. */
+const CORP_BATCH = 400;
+const CORP_REFRESH_SHARE = 100;
+/**
+ * How old a known corporation may get before it is fetched again. Closed corps (no members, CEO
+ * Doomheim) stay closed and NPC corps barely change; half of all known corps are closed, and every
+ * corp in a character's employment history becomes known, so refreshing them daily would eat the
+ * whole budget.
+ */
+const CORP_REFRESH = { active: DAY, npc: 7 * DAY, closed: 30 * DAY };
+
+/**
+ * Replaces update_corporations.js: never-fetched corps first, with a share of every run kept for
+ * known corps that are due again (daily for active ones), so a backlog of new corps cannot stop
+ * the refreshes and the refreshes cannot stop the backlog.
+ */
 export const corporationSweep = defineJob({
   type: "corporation-sweep",
   concurrency: 1,
@@ -29,25 +44,36 @@ export const corporationSweep = defineJob({
   leaseSeconds: 240,
   async run(_p, ctx) {
     if (!esiReady(ctx)) return;
-    const due = ids(
-      ctx.db.$client
-        .prepare(
-          `select id from corporations where last_esi_update is null or last_esi_update < ?
-           order by last_esi_update is not null, last_esi_update limit 150`,
-        )
-        .all(nowSec() - DAY),
+    const t = nowSec();
+    const pick = (where: string, limit: number, ...args: number[]) =>
+      ids(
+        ctx.db.$client
+          .prepare(`select id from corporations where ${where} order by last_esi_update limit ?`)
+          .all(...args, limit),
+      );
+    const refresh = pick(
+      `last_esi_update < case when is_closed = 1 then ? when is_npc = 1 then ? else ? end`,
+      CORP_BATCH,
+      t - CORP_REFRESH.closed,
+      t - CORP_REFRESH.npc,
+      t - CORP_REFRESH.active,
     );
+    const fresh = pick("last_esi_update is null", CORP_BATCH - Math.min(refresh.length, CORP_REFRESH_SHARE));
+    const due = [...fresh, ...refresh.slice(0, CORP_BATCH - fresh.length)];
     let failed = 0;
     await pEach(
       due,
-      8,
+      12,
       (id) => refreshCorporation(ctx, id),
       (id, e) => {
         failed++;
         if (failed <= 3) ctx.log(`[corporation-sweep] ${id}: ${e instanceof Error ? e.message : e}`);
       },
     );
-    if (due.length) ctx.log(`[corporation-sweep] refreshed=${due.length - failed} failed=${failed}`);
+    if (due.length)
+      ctx.log(
+        `[corporation-sweep] new=${fresh.length} refreshed=${due.length - fresh.length} failed=${failed}`,
+      );
   },
 });
 
