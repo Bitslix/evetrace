@@ -207,6 +207,28 @@ pnpm worker seed --alliance 99010240 --depth 2
 pnpm worker seed --character 90238227
 ```
 
+### Database and backups
+
+SQLite is a deliberate choice: one file, no server, and fast enough for this workload. Writes are serialised
+by design: the worker is the only regular writer and holds the write lock for milliseconds at a time (well
+under a second even during the heavy periodic jobs), while the web app reads without waiting thanks to WAL
+mode. A few rules keep it that way:
+
+- **Run exactly one worker** per database. The web app may run as several instances; it only reads and queues
+  jobs.
+- **Keep the database on a local disk** (a Docker volume or a local path). Network file systems such as NFS or
+  SMB do not support the shared memory that WAL mode needs and can corrupt the file.
+- **Back up with the CLI**, not by copying the file while the worker runs:
+
+```bash
+pnpm worker backup backups/evetrace.db                                 # without Docker
+docker compose exec -w /app worker pnpm worker backup /data/backup.db  # with Docker
+docker compose cp worker:/data/backup.db ./evetrace-backup.db
+```
+
+The backup uses SQLite's online backup API, so the worker keeps running while it copies. To restore, stop
+both services and put the backup in place of `evetrace.db` (and delete any `evetrace.db-wal` / `-shm` next to it).
+
 ### Make it your own
 
 A few places name the public instance and the people running it. Change them for your own deployment:
@@ -370,6 +392,7 @@ pnpm worker status                     # queue statistics
 pnpm worker run <type> ['{"key":1}']   # run a job right now
 pnpm worker enqueue <type> '{"id":1}'  # queue a job
 pnpm worker seed --corp <id> | --alliance <id> | --character <id> [--depth 1|2] [--pages 2] [--max-members 500]
+pnpm worker backup <file>              # consistent copy of the database, safe while running
 ```
 
 ## URLs and API

@@ -8,6 +8,19 @@ import { HostThrottledError } from "./lib/host-gate";
 import { kvSet } from "./lib/kv";
 import type { ClaimedJob } from "./queue";
 
+/**
+ * Queue bookkeeping after a job (complete, retry, run stats). If it fails – say the database stayed
+ * locked past busy_timeout – log it and carry on: the job's lease expires and it runs again later,
+ * which beats an unhandled rejection taking the whole worker down.
+ */
+function settle(log: (msg: string) => void, type: string, write: () => void): void {
+  try {
+    write();
+  } catch (err) {
+    log(`[${type}] queue update failed: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** kv_cache key the web app reads to tell whether the worker is alive and how fast it drains. */
@@ -94,7 +107,15 @@ export class Runner {
           def.urgent ? Number.POSITIVE_INFINITY : this.globalConcurrency - this.reserved - this.regular,
         );
         if (free <= 0) continue;
-        for (const job of this.ctx.queue.claim(def.type, free, def.leaseSeconds)) {
+        let claimed: ClaimedJob[];
+        try {
+          claimed = this.ctx.queue.claim(def.type, free, def.leaseSeconds);
+        } catch (err) {
+          // A locked database (or any other hiccup) must not end the loop: try again next round.
+          this.ctx.log(`[worker] claim ${def.type} failed: ${err instanceof Error ? err.message : err}`);
+          continue;
+        }
+        for (const job of claimed) {
           started++;
           this.track(def, job);
         }
@@ -122,7 +143,7 @@ export class Runner {
     const started = new Date();
     try {
       await def.run(job.payload, this.ctx);
-      queue.complete(job.id);
+      settle(log, def.type, () => queue.complete(job.id));
       const ms = Date.now() - started.getTime();
       const prev = this.avgMs.get(def.type);
       this.avgMs.set(def.type, prev === undefined ? ms : prev * 0.8 + ms * 0.2);
@@ -130,11 +151,11 @@ export class Runner {
     } catch (err) {
       if (err instanceof EsiThrottledError || err instanceof HostThrottledError) {
         // Rate-limited: put it back without counting the attempt, and ask again later.
-        queue.defer(job, Math.ceil(err.retryAfterMs / 1000));
+        settle(log, def.type, () => queue.defer(job, Math.ceil(err.retryAfterMs / 1000)));
         if (err instanceof HostThrottledError) log(`[${def.type}] ${err.message}`);
         return;
       }
-      queue.fail(job, err);
+      settle(log, def.type, () => queue.fail(job, err));
       this.recordRun(def.type, started, "error", err);
       log(
         `[${def.type}] job ${job.id} failed (attempt ${job.attempts}): ${err instanceof Error ? err.message : err}`,
@@ -145,27 +166,29 @@ export class Runner {
   private recordRun(type: string, startedAt: Date, status: string, err?: unknown) {
     const finishedAt = new Date();
     const lastError = err ? String(err instanceof Error ? err.message : err).slice(0, 1000) : null;
-    this.ctx.db
-      .insert(jobRuns)
-      .values({
-        type,
-        lastStartedAt: startedAt,
-        lastFinishedAt: finishedAt,
-        lastStatus: status,
-        lastError,
-        runCount: 1,
-      })
-      .onConflictDoUpdate({
-        target: jobRuns.type,
-        set: {
+    settle(this.ctx.log, type, () =>
+      this.ctx.db
+        .insert(jobRuns)
+        .values({
+          type,
           lastStartedAt: startedAt,
           lastFinishedAt: finishedAt,
           lastStatus: status,
           lastError,
-          runCount: sql`${jobRuns.runCount} + 1`,
-        },
-      })
-      .run();
+          runCount: 1,
+        })
+        .onConflictDoUpdate({
+          target: jobRuns.type,
+          set: {
+            lastStartedAt: startedAt,
+            lastFinishedAt: finishedAt,
+            lastStatus: status,
+            lastError,
+            runCount: sql`${jobRuns.runCount} + 1`,
+          },
+        })
+        .run(),
+    );
   }
 
   stop(): void {

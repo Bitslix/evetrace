@@ -1,3 +1,5 @@
+import { mkdirSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { createContext } from "./context";
 import { jobs, jobsByType } from "./jobs";
 import { Runner } from "./runner";
@@ -11,6 +13,7 @@ const usage = `evetrace worker CLI
   pnpm worker enqueue <job-type> [json-payload]  put a job on the queue
   pnpm worker status                             queue statistics per job type
   pnpm worker jobs                               list known job types
+  pnpm worker backup <file>                      consistent copy of the database, safe while running
   pnpm worker seed --corp <id> | --alliance <id> | --character <id>
                    [--depth 1|2] [--pages 2] [--max-members 500]
                                                  crawl one entity + its members completely (dev data)
@@ -55,6 +58,18 @@ async function main() {
         if (!opts.corp && !opts.alliance && !opts.character)
           throw new Error("seed needs --corp, --alliance or --character");
         await seed(ctx, opts);
+        break;
+      }
+      case "backup": {
+        if (!args[0]) throw new Error("backup needs a target file, e.g. backups/evetrace.db");
+        // pnpm runs this from apps/worker; resolve the path against where the command was typed.
+        const target = resolve(process.env.INIT_CWD ?? process.cwd(), args[0]);
+        mkdirSync(dirname(target), { recursive: true });
+        const t = Date.now();
+        // SQLite's online backup API: copies page by page and lets the worker keep writing meanwhile.
+        await ctx.db.$client.backup(target);
+        const mb = (statSync(target).size / 1048576).toFixed(1);
+        console.log(`backup written to ${target} (${mb} MB in ${((Date.now() - t) / 1000).toFixed(1)} s)`);
         break;
       }
       case "jobs":

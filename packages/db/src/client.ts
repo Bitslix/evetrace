@@ -37,6 +37,11 @@ export function openDb(opts: OpenOptions = {}): Db {
   // Read pages straight from the OS page cache instead of copying them through SQLite's buffer.
   // Address space only, not RAM: the OS keeps what is hot. Override with SQLITE_MMAP_MB (0 = off).
   sqlite.pragma(`mmap_size = ${mmapBytes()}`);
+  // Transactions take the write lock up front (BEGIN IMMEDIATE), so busy_timeout applies to them.
+  // A deferred transaction that reads first and then writes fails at once with SQLITE_BUSY when the
+  // other process (the web app enqueueing a job) committed in between; waiting cannot fix that.
+  const deferred = sqlite.transaction.bind(sqlite);
+  sqlite.transaction = ((fn) => deferred(fn).immediate) as typeof sqlite.transaction;
   return drizzle(sqlite, { schema }) as Db;
 }
 

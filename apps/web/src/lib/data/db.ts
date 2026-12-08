@@ -42,6 +42,19 @@ export function kv<T>(key: string): { value: T; updatedAt: number } | null {
   return row ? { value: JSON.parse(row.json) as T, updatedAt: row.updated_at } : null;
 }
 
+/**
+ * The web app's only writes: queueing a job. The worker holds the write lock for a few milliseconds
+ * at a time (rarely up to ~0.7 s), so this normally goes straight through. Should it ever time out,
+ * the page still renders; the next visit or auto-refresh asks again.
+ */
+function enqueue(write: () => unknown): void {
+  try {
+    write();
+  } catch (err) {
+    console.warn(`[enqueue] skipped: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
 /** Visitor-triggered fetches that may jump the queue at once; beyond this they wait their turn. */
 const URGENT_CAP = 200;
 const URGENT = 5;
@@ -56,17 +69,19 @@ const BACKLOG = 50;
  */
 export function requestRefresh(kind: Kind, id: number): void {
   const type = `refresh-${kind}`;
-  getDb()
-    .$client.prepare(
-      `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
        select ?, ?, ?, case when (
            select count(*) from jobs
            where type in ('refresh-character', 'refresh-corporation', 'refresh-alliance') and priority <= ?
          ) < ? then ? else ? end, unixepoch(), 3, unixepoch()
        where true
        on conflict(dedupe_key) do update set priority = min(jobs.priority, excluded.priority)`,
-    )
-    .run(type, `${type}:${id}`, JSON.stringify({ id }), URGENT, URGENT_CAP, URGENT, BACKLOG);
+      )
+      .run(type, `${type}:${id}`, JSON.stringify({ id }), URGENT, URGENT_CAP, URGENT, BACKLOG),
+  );
 }
 
 /** Pending zKillboard backfills; with more queued, a visit adds none (the live feed still runs). */
@@ -81,13 +96,15 @@ export { entityExists, ftsQuery, idByName } from "./lookup";
  */
 export function requestKillmailBackfill(kind: Kind, id: number): void {
   const key = `killmail-backfill:${kind}:${id}`;
-  getDb()
-    .$client.prepare(
-      `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
        select 'killmail-backfill', ?, ?, 6, unixepoch(), 2, unixepoch()
        where not exists (select 1 from kv_cache where key = ? and updated_at > unixepoch() - 86400)
          and (select count(*) from jobs where type = 'killmail-backfill') < ?
        on conflict(dedupe_key) do nothing`,
-    )
-    .run(key, JSON.stringify({ kind, id }), key, BACKFILL_CAP);
+      )
+      .run(key, JSON.stringify({ kind, id }), key, BACKFILL_CAP),
+  );
 }
