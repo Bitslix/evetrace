@@ -1,3 +1,4 @@
+import { corpHopper, hopperHint } from "@evetrace/analysis";
 import { isNpcCorp } from "@evetrace/shared";
 import type { Metadata } from "next";
 import { io } from "next/cache";
@@ -133,13 +134,16 @@ function riskFlags({ info, history }: CharacterPage, now: number): Flag[] {
       hint: `Created ${fmtRelative(info.birthday, now)}.`,
       tone: "warn",
     });
-  const playerStintsYear = history.filter((h) => !h.is_npc && h.start_date > now - 365 * DAY).length;
-  if (playerStintsYear >= 5)
-    flags.push({
-      label: "Corp hopper",
-      hint: `${playerStintsYear} player corporations joined within the last 12 months.`,
-      tone: "warn",
-    });
+  const hopper = corpHopper(
+    history.map((h) => ({
+      corporationId: h.corporation_id,
+      start: h.start_date,
+      end: h.end_date,
+      npc: Boolean(h.is_npc),
+    })),
+    now,
+  );
+  if (hopper) flags.push({ label: "Corp hopper", hint: hopperHint(hopper), tone: "warn" });
   const shortStays = history.filter(
     (h) => !h.is_npc && h.end_date && h.end_date - h.start_date < 7 * DAY,
   ).length;

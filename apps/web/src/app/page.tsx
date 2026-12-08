@@ -1,3 +1,4 @@
+import { hopperHint } from "@evetrace/analysis";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
@@ -129,7 +130,7 @@ async function Hero() {
 }
 
 function LatestMover({ m, d }: { m: BoardMove; d: BoardMover | null }) {
-  const hopper = (d?.stints_year ?? 0) >= 5;
+  const hopper = d?.hopper ?? null;
   return (
     <>
       <Link
@@ -158,7 +159,9 @@ function LatestMover({ m, d }: { m: BoardMove; d: BoardMover | null }) {
             {m.character_name}
           </Link>
           {hopper && (
-            <Badge className="bg-amber-500/15 text-amber-800 dark:text-amber-300">Corp hopper</Badge>
+            <Badge title={hopperHint(hopper)} className="bg-amber-500/15 text-amber-800 dark:text-amber-300">
+              Corp hopper
+            </Badge>
           )}
         </div>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
@@ -195,7 +198,15 @@ function LatestMover({ m, d }: { m: BoardMove; d: BoardMover | null }) {
               {" / "}
               <span className="text-red-700 dark:text-red-400">{fmtNum(d.losses)}</span>
             </MoverFact>
-            <MoverFact label={hopper ? `Corporations · ${d.stints_year} this year` : "Corporations"}>
+            <MoverFact
+              label={
+                hopper?.reason === "recent"
+                  ? `Corporations · ${hopper.recent} this year`
+                  : hopper
+                    ? `Corporations · ${hopper.corps} player`
+                    : "Corporations"
+              }
+            >
               {fmtNum(d.corps)}
             </MoverFact>
             <MoverFact label="Last killmail" wide>

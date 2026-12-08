@@ -1,4 +1,5 @@
 import "server-only";
+import { corpHopper, type HopperVerdict } from "@evetrace/analysis";
 import { cacheLife, cacheTag } from "next/cache";
 import { all, get, kv } from "./db";
 import { countAllianceMoves, countCorpMoves, REAL_ALLIANCE_MOVE } from "./moves";
@@ -143,8 +144,8 @@ export interface BoardMover {
   kills: number;
   losses: number;
   corps: number;
-  /** Player-corp stints started in the last 12 months (≥5 marks a corp hopper). */
-  stints_year: number;
+  /** Corp-hopper verdict from the full player-corp history (see packages/analysis/src/hopper.ts). */
+  hopper: HopperVerdict | null;
 }
 
 /** Everything the home board shows beyond the dashboard counts: who moved where, and how often. */
@@ -209,20 +210,32 @@ export async function getBoard() {
 
   // The pilot shown in the hero: the newest move into a player corporation.
   const pick = moves.find((m) => !m.corp_is_npc) ?? moves[0] ?? null;
-  const mover = pick
-    ? (get<BoardMover>(
+  const facts = pick
+    ? (get<Omit<BoardMover, "hopper">>(
         `select c.security_status, c.birthday, c.last_killmail_at,
                 (select count(*) from killmail_participants where character_id = c.id and is_victim = 0) kills,
                 (select count(*) from killmail_participants where character_id = c.id and is_victim = 1) losses,
                 (select count(distinct corporation_id) from char_corp_history
-                  where character_id = c.id and is_deleted = 0) corps,
-                (select count(*) from char_corp_history h join corporations co on co.id = h.corporation_id
-                  where h.character_id = c.id and h.is_deleted = 0 and co.is_npc = 0
-                    and h.start_date > unixepoch() - 365 * 86400) stints_year
+                  where character_id = c.id and is_deleted = 0) corps
          from characters c where c.id = ?`,
         pick.character_id,
       ) ?? null)
     : null;
+  const mover: BoardMover | null =
+    pick && facts
+      ? {
+          ...facts,
+          hopper: corpHopper(
+            all<{ corp: number; start: number; end: number | null; npc: number }>(
+              `select h.corporation_id corp, h.start_date start, h.end_date "end", coalesce(co.is_npc, 0) npc
+               from char_corp_history h left join corporations co on co.id = h.corporation_id
+               where h.character_id = ? and h.is_deleted = 0`,
+              pick.character_id,
+            ).map((r) => ({ corporationId: r.corp, start: r.start, end: r.end, npc: Boolean(r.npc) })),
+            Math.floor(Date.now() / 1000),
+          ),
+        }
+      : null;
 
   return { moves, allianceMoves, figures, pick, mover };
 }
