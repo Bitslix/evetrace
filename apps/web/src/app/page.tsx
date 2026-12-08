@@ -22,6 +22,7 @@ import {
   getBoard,
   getDashboard,
   getToplists,
+  type NewPilot,
   type ToplistRow,
 } from "@/lib/data/dashboard";
 import { fmtDate, fmtNum } from "@/lib/format";
@@ -417,7 +418,7 @@ const LISTS: { key: string; label: string; hint: string; metric: "members" | "de
 ];
 
 async function Rankings() {
-  const [{ lists }, { moves }] = await Promise.all([getToplists(), getBoard()]);
+  const [{ lists }, { moves, newPilots }] = await Promise.all([getToplists(), getBoard()]);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-[clamp(5rem,6cqi,8rem)] wall:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] wall:gap-board">
       <section aria-labelledby="rank-title" className="flex flex-col gap-board">
@@ -450,6 +451,12 @@ async function Rankings() {
                   {l.label}
                 </TabsTrigger>
               ))}
+              <TabsTrigger
+                value="new-pilots"
+                className="h-11 flex-none rounded-md bg-card px-4 text-base data-active:bg-primary! data-active:text-primary-foreground! dark:data-active:border-transparent"
+              >
+                New pilots
+              </TabsTrigger>
             </TabsList>
             {/* Fills the row down to the photo's height, so short or empty lists do not leave a gap. */}
             <div className="flex flex-1 flex-col">
@@ -463,6 +470,13 @@ async function Rankings() {
                   <RankList hint={l.hint} metric={l.metric} rows={lists[l.key]} />
                 </TabsContent>
               ))}
+              <TabsContent
+                value="new-pilots"
+                forceMount
+                className="flex flex-col data-[state=inactive]:hidden"
+              >
+                <NewPilotList rows={newPilots} />
+              </TabsContent>
             </div>
           </Tabs>
         </div>
@@ -522,6 +536,42 @@ function RankList({
                     <span className="tabular-nums">{fmtNum(r.members)}</span>
                   )}
                 </span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** Characters just created: kept off the departure board, since a first corp is not a move. */
+function NewPilotList({ rows }: { rows: NewPilot[] }) {
+  return (
+    <div className="flex flex-1 flex-col overflow-hidden rounded-lg bg-card">
+      <h3 className="px-4 pt-4 pb-3 text-xl font-medium">Characters just created</h3>
+      {rows.length === 0 ? (
+        <EmptyState size="lg" className="flex-1 pb-16">
+          New characters show up here as the worker discovers them.
+        </EmptyState>
+      ) : (
+        <ol>
+          {rows.map((r, n) => (
+            <li key={r.record_id} className={n % 2 ? "" : "bg-muted/60"}>
+              <Link
+                href={`/character/${r.character_id}`}
+                className="flex items-center gap-3 px-4 py-2 transition-colors hover:bg-accent"
+              >
+                <EntityImage kind="character" id={r.character_id} size={32} className="size-8" />
+                <span className="min-w-0 flex-1 truncate font-medium">{r.character_name}</span>
+                <span
+                  className="hidden min-w-0 max-w-[45%] shrink truncate text-muted-foreground sm:inline"
+                  title={r.corp_name ?? undefined}
+                >
+                  {r.corp_ticker ? `[${r.corp_ticker}] ` : ""}
+                  {r.corp_name}
+                </span>
+                <TimeAgo ts={r.start_date} className="w-24 shrink-0 text-right text-muted-foreground" />
               </Link>
             </li>
           ))}
