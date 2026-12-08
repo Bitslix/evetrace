@@ -39,6 +39,7 @@ const COLUMNS = [
     links: [
       { href: "https://esi.evetech.net/ui/", label: "EVE Swagger Interface" },
       { href: "https://zkillboard.com", label: "zKillboard" },
+      { href: "https://forums.eveonline.com", label: "EVE Online forums" },
       { href: "https://developers.eveonline.com", label: "EVE developers" },
     ],
   },
@@ -131,7 +132,7 @@ export function SiteFooter() {
                 className="text-foreground"
               />
             </p>
-            <p>EvETrace · data via ESI and zKillboard, times in EVE time (UTC)</p>
+            <p>EvETrace · data via ESI, zKillboard and the EVE Online forums, times in EVE time (UTC)</p>
           </div>
           <a
             href="#top"

@@ -22,6 +22,51 @@ const FACTS = [
   { value: "/pilot", label: "Same paths as EVE Who, just another domain", color: "var(--sec-03)" },
 ];
 
+const AUDIENCES = [
+  {
+    title: "Tracing",
+    color: "var(--sec-10)",
+    text: "Before you hand someone roles, hangar access or a seat in fleet: follow the full trail of corporations, alliances, names and security status, with the short stays and odd turns marked.",
+  },
+  {
+    title: "Recruiters",
+    color: "var(--sec-07)",
+    text: "Vet an applicant in minutes: do they hop corps every few weeks, leave when a war starts, arrive straight from a hostile group, or bring alts that always move together?",
+  },
+  {
+    title: "Recon & intel",
+    color: "var(--sec-04)",
+    text: "Size up a corporation or alliance: when they are online, who they fly with, where members come from and go to, which wars they fight, and whether they are bleeding pilots.",
+  },
+];
+
+const SIGNALS = [
+  {
+    title: "Corp hopping",
+    text: "Frequent short stays are counted and flagged on the character.",
+  },
+  {
+    title: "War dodging",
+    text: "Pilots who leave within a week of their corporation going to war, or sit a war out and rejoin once it is over.",
+  },
+  {
+    title: "Mass movements",
+    text: "Groups of members leaving for, or arriving from, the same corporation within a few days.",
+  },
+  {
+    title: "Alt candidates",
+    text: "Characters that change corporations together, share killmails or have look-alike names.",
+  },
+  {
+    title: "Character sales",
+    text: "Character Bazaar threads on the forums, so a pilot who changed hands does not slip by.",
+  },
+  {
+    title: "Recruitment",
+    text: "Who is taking members, read from corporation descriptions, forum adverts and the joins we actually see.",
+  },
+];
+
 const FEATURES = [
   {
     title: "Timelines",
@@ -127,9 +172,49 @@ export default function AboutPage() {
         </div>
       </section>
 
+      {/* who it is for and what it catches */}
+      <section id="purpose" aria-labelledby="purpose-title" className="scroll-mt-6 space-y-[var(--gap)]">
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)]" style={i(7)}>
+          <h2 id="purpose-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
+            What it’s for
+          </h2>
+          <p className="mt-4 max-w-[64ch] text-lg text-muted-foreground">
+            EvETrace is a tracing tool. Put in a name and see where that pilot, corporation or alliance has
+            been, who they keep company with, and what their history says about them.
+          </p>
+        </div>
+        <ul className="grid gap-board lg:grid-cols-3">
+          {AUDIENCES.map((a, n) => (
+            <li
+              key={a.title}
+              className="rise flex flex-col gap-3 rounded-lg bg-card p-[clamp(1rem,1.4cqi,2rem)]"
+              style={i(n + 8)}
+            >
+              <span aria-hidden className="h-1.5 w-12 rounded-full" style={{ backgroundColor: a.color }} />
+              <h3 className="text-xl font-medium">{a.title}</h3>
+              <p className="text-muted-foreground">{a.text}</p>
+            </li>
+          ))}
+        </ul>
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)]" style={i(11)}>
+          <h3 className="text-xl font-medium">What you can spot</h3>
+          <dl className="mt-6 grid gap-x-10 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+            {SIGNALS.map((s) => (
+              <div key={s.title}>
+                <dt className="font-medium">{s.title}</dt>
+                <dd className="mt-1 text-muted-foreground">{s.text}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-6 max-w-[64ch] text-sm text-muted-foreground">
+            All of it comes from public data. These are hints to check, not verdicts.
+          </p>
+        </div>
+      </section>
+
       {/* what EvETrace adds */}
       <section id="different" aria-labelledby="different-title" className="scroll-mt-6 space-y-[var(--gap)]">
-        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)]" style={i(7)}>
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)]" style={i(12)}>
           <h2 id="different-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
             What’s new here
           </h2>
@@ -143,7 +228,7 @@ export default function AboutPage() {
             <li
               key={f.title}
               className="rise flex flex-col gap-3 rounded-lg bg-card p-[clamp(1rem,1.4cqi,2rem)]"
-              style={i(n + 8)}
+              style={i(n + 13)}
             >
               <h3 className="text-xl font-medium">{f.title}</h3>
               <p className="text-muted-foreground">{f.text}</p>
@@ -158,7 +243,7 @@ export default function AboutPage() {
         aria-labelledby="credits-title"
         className="grid scroll-mt-6 gap-board lg:grid-cols-12"
       >
-        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-8" style={i(14)}>
+        <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-8" style={i(19)}>
           <h2 id="credits-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
             Thanks
           </h2>
@@ -178,8 +263,9 @@ export default function AboutPage() {
                 className="text-foreground underline-offset-2 hover:underline"
               >
                 EVE Swagger Interface
-              </a>{" "}
-              and the image server, and to everyone who keeps New Eden interesting enough to look people up.
+              </a>
+              , the image server and the forums, and to everyone who keeps New Eden interesting enough to look
+              people up.
             </p>
             <p>
               EvETrace is a fan project, run by{" "}
@@ -198,7 +284,7 @@ export default function AboutPage() {
         <Link
           href="/"
           className="rise group flex min-h-[clamp(12rem,16cqi,20rem)] flex-col justify-between gap-6 rounded-lg bg-primary p-[clamp(1.25rem,2.2cqi,3rem)] text-primary-foreground lg:col-span-4"
-          style={i(15)}
+          style={i(20)}
         >
           <span className="text-lg font-medium">Ready when you are</span>
           <span className="display text-[clamp(2rem,3cqi,4.5rem)] transition-transform duration-300 group-hover:translate-x-1">
