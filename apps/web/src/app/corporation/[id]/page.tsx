@@ -42,6 +42,7 @@ import {
   getCorporationMembership,
   type MembershipData,
 } from "@/lib/data/membership";
+import { getRefreshStatus } from "@/lib/data/queue";
 import { type CorpWars, getCorpWars } from "@/lib/data/wars";
 import { fmtDate, fmtDateTime, fmtDuration, fmtNum, fmtRelative } from "@/lib/format";
 import { plausibleId, resolveIdParam } from "@/lib/route-id";
@@ -87,7 +88,7 @@ async function CorporationView({ params }: { params: PageProps<"/corporation/[id
   if (!data) {
     if (!plausibleId("corporation", id)) notFound();
     requestRefresh("corporation", id);
-    return <PendingEntity kind="corporation" id={id} />;
+    return <PendingEntity kind="corporation" id={id} status={getRefreshStatus("corporation", id)} />;
   }
   if (data.info.last_esi_update === null) requestRefresh("corporation", id);
   requestKillmailBackfill("corporation", id);
@@ -155,7 +156,7 @@ function CorporationDetails({
       <EntityHeader
         kind="corporation"
         id={info.id}
-        updating={info.last_esi_update === null}
+        updating={info.last_esi_update === null ? getRefreshStatus("corporation", info.id) : null}
         title={info.name ?? `#${info.id}`}
         ticker={info.ticker}
         subtitle={

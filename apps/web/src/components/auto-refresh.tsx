@@ -15,6 +15,7 @@ export function AutoRefresh({
   useEffect(() => {
     let tries = 0;
     const t = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       if (++tries > maxTries) return clearInterval(t);
       router.refresh();
     }, intervalMs);

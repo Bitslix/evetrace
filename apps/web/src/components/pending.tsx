@@ -1,11 +1,12 @@
 import { LoaderCircleIcon } from "lucide-react";
-import { AutoRefresh } from "@/components/auto-refresh";
+import { RefreshStatusHint } from "@/components/refresh-status";
 import { Card, CardContent } from "@/components/ui/card";
+import type { RefreshStatus } from "@/lib/data/queue";
 import type { EntityKind } from "./entity/entity-image";
 import { EntityImage } from "./entity/entity-image";
 
 /** Shown while the worker fetches an entity we have never seen before. */
-export function PendingEntity({ kind, id }: { kind: EntityKind; id: number }) {
+export function PendingEntity({ kind, id, status }: { kind: EntityKind; id: number; status: RefreshStatus }) {
   return (
     <Card>
       <CardContent className="flex items-center gap-5 py-6">
@@ -19,8 +20,8 @@ export function PendingEntity({ kind, id }: { kind: EntityKind; id: number }) {
             This {kind} is not in the database yet. The worker has been asked to load it — this page refreshes
             automatically.
           </p>
+          <RefreshStatusHint status={status} className="text-sm text-muted-foreground" />
         </div>
-        <AutoRefresh />
       </CardContent>
     </Card>
   );

@@ -4,9 +4,24 @@ import { Cron } from "croner";
 import { sql } from "drizzle-orm";
 import type { JobContext } from "./context";
 import type { JobDefinition } from "./jobs/types";
+import { kvSet } from "./lib/kv";
 import type { ClaimedJob } from "./queue";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** kv_cache key the web app reads to tell whether the worker is alive and how fast it drains. */
+export const HEARTBEAT_KEY = "worker:heartbeat";
+const HEARTBEAT_MS = 15_000;
+
+export interface WorkerHeartbeat {
+  /** Unix seconds of the last beat; the web app treats the worker as offline after ~1 minute. */
+  at: number;
+  startedAt: number;
+  /** Average run time per job type in ms (moving average over recent runs). */
+  avgMs: Record<string, number>;
+  /** Parallel runs per job type. */
+  concurrency: Record<string, number>;
+}
 
 /**
  * Worker main loop: schedules recurring jobs and drains the queue with per-type concurrency
@@ -16,6 +31,9 @@ export class Runner {
   private readonly running = new Map<string, number>();
   private readonly inFlight = new Set<Promise<void>>();
   private readonly crons: Cron[] = [];
+  private readonly avgMs = new Map<string, number>();
+  private readonly startedAt = Math.floor(Date.now() / 1000);
+  private lastBeat = 0;
   private stopping = false;
 
   constructor(
@@ -40,8 +58,26 @@ export class Runner {
     }
   }
 
+  /** Tell the web app the worker is alive (queue positions, wait estimates). */
+  private beat(): void {
+    if (Date.now() - this.lastBeat < HEARTBEAT_MS) return;
+    this.lastBeat = Date.now();
+    const beat: WorkerHeartbeat = {
+      at: Math.floor(this.lastBeat / 1000),
+      startedAt: this.startedAt,
+      avgMs: Object.fromEntries([...this.avgMs].map(([t, ms]) => [t, Math.round(ms)])),
+      concurrency: Object.fromEntries(this.defs.map((d) => [d.type, d.concurrency])),
+    };
+    try {
+      kvSet(this.ctx.db, HEARTBEAT_KEY, beat);
+    } catch (err) {
+      this.ctx.log(`[worker] heartbeat failed: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
   async loop(): Promise<void> {
     while (!this.stopping) {
+      this.beat();
       let started = 0;
       for (const def of this.defs) {
         const free = Math.min(
@@ -76,6 +112,9 @@ export class Runner {
     try {
       await def.run(job.payload, this.ctx);
       queue.complete(job.id);
+      const ms = Date.now() - started.getTime();
+      const prev = this.avgMs.get(def.type);
+      this.avgMs.set(def.type, prev === undefined ? ms : prev * 0.8 + ms * 0.2);
       this.recordRun(def.type, started, "ok");
     } catch (err) {
       if (err instanceof EsiThrottledError) {

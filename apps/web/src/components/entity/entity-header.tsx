@@ -1,6 +1,6 @@
-import { LoaderCircleIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { AutoRefresh } from "@/components/auto-refresh";
+import { RefreshStatusHint } from "@/components/refresh-status";
+import type { RefreshStatus } from "@/lib/data/queue";
 import { EntityImage, type EntityKind } from "./entity-image";
 
 const KIND_LABEL: Record<EntityKind, string> = {
@@ -23,7 +23,7 @@ export function EntityHeader({
   badges,
   stats,
   actions,
-  updating = false,
+  updating = null,
 }: {
   kind: EntityKind;
   id: number;
@@ -33,8 +33,8 @@ export function EntityHeader({
   badges?: ReactNode;
   stats?: ReactNode;
   actions?: ReactNode;
-  /** Worker is still fetching details from ESI: show a hint and refresh the page until done. */
-  updating?: boolean;
+  /** Worker is still fetching details from ESI: show where it stands and refresh the page until done. */
+  updating?: RefreshStatus | null;
 }) {
   return (
     <section className="grid gap-board sm:grid-cols-[auto_minmax(0,1fr)] 3xl:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)]">
@@ -61,12 +61,7 @@ export function EntityHeader({
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               {KIND_LABEL[kind]}
               {ticker && <span className="font-medium text-primary">[{ticker}]</span>}
-              {updating && (
-                <span className="flex items-center gap-1">
-                  <LoaderCircleIcon className="size-3.5 animate-spin" /> updating from ESI…
-                  <AutoRefresh />
-                </span>
-              )}
+              {updating && <RefreshStatusHint status={updating} />}
             </div>
             <h1 className="display mt-2 line-clamp-2 text-[clamp(2.25rem,4.2cqi,5.5rem)] break-words">
               {title}

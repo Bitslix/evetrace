@@ -36,6 +36,7 @@ import { type CharacterPage, getCharacterPage } from "@/lib/data/characters";
 import { requestKillmailBackfill, requestRefresh } from "@/lib/data/db";
 import { getCharacterNetwork, type Network } from "@/lib/data/network";
 import { getOwnership, type Ownership } from "@/lib/data/ownership";
+import { getRefreshStatus } from "@/lib/data/queue";
 import { getCharacterTimeline, type CharacterTimeline as TimelineData } from "@/lib/data/timeline";
 import { type CharacterWars, getCharacterWars } from "@/lib/data/wars";
 import { fmtDate, fmtDateTime, fmtDuration, fmtIsk, fmtNum, fmtRelative } from "@/lib/format";
@@ -91,7 +92,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
   if (!data) {
     if (!plausibleId("character", id)) notFound();
     requestRefresh("character", id);
-    return <PendingEntity kind="character" id={id} />;
+    return <PendingEntity kind="character" id={id} status={getRefreshStatus("character", id)} />;
   }
   if (data.info.last_esi_update === null || data.info.history_stale) requestRefresh("character", id);
   requestKillmailBackfill("character", id);
@@ -248,7 +249,9 @@ function CharacterDetails({
       <EntityHeader
         kind="character"
         id={info.id}
-        updating={info.last_esi_update === null || Boolean(info.history_stale)}
+        updating={
+          info.last_esi_update === null || info.history_stale ? getRefreshStatus("character", info.id) : null
+        }
         title={info.name ?? `#${info.id}`}
         subtitle={
           <>

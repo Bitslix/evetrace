@@ -21,6 +21,7 @@ import { type ActivityData, getActivity } from "@/lib/data/activity";
 import { type AlliancePage, getAlliancePage } from "@/lib/data/alliances";
 import { requestKillmailBackfill, requestRefresh } from "@/lib/data/db";
 import { getAllianceMembership, type MembershipData } from "@/lib/data/membership";
+import { getRefreshStatus } from "@/lib/data/queue";
 import { fmtDate, fmtDateTime, fmtNum, fmtRelative } from "@/lib/format";
 import { plausibleId, resolveIdParam } from "@/lib/route-id";
 import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
@@ -63,7 +64,7 @@ async function AllianceView({ params }: { params: PageProps<"/alliance/[id]">["p
   if (!data) {
     if (!plausibleId("alliance", id)) notFound();
     requestRefresh("alliance", id);
-    return <PendingEntity kind="alliance" id={id} />;
+    return <PendingEntity kind="alliance" id={id} status={getRefreshStatus("alliance", id)} />;
   }
   if (data.info.last_esi_update === null) requestRefresh("alliance", id);
   requestKillmailBackfill("alliance", id);
@@ -99,7 +100,7 @@ function AllianceDetails({
       <EntityHeader
         kind="alliance"
         id={info.id}
-        updating={info.last_esi_update === null}
+        updating={info.last_esi_update === null ? getRefreshStatus("alliance", info.id) : null}
         title={info.name ?? `#${info.id}`}
         ticker={info.ticker}
         subtitle={
