@@ -2,8 +2,9 @@
 
 import { portraitUrl } from "@evetrace/shared";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
+import { Button } from "@/components/ui/button";
 import type { Network, NetworkNode } from "@/lib/data/network";
 import { LegendItem, SERIES } from "./chart-bits";
 
@@ -25,41 +26,66 @@ interface Pos {
   y: number;
 }
 
+/** Room kept free at the edges: node radius plus the name label under it. */
+const PAD_X = 40;
+const PAD_Y = 36;
+
+/** Taller box for bigger networks, so the nodes are not squeezed into one band. */
+const heightFor = (nodes: number) => Math.round(Math.min(560, Math.max(380, 340 + nodes * 9)));
+
 /**
- * Tiny deterministic force layout (repulsion + springs + centering). With ≤ 30 nodes a few
- * hundred synchronous iterations are cheaper than pulling in a physics library.
+ * Tiny deterministic force layout (Fruchterman–Reingold) sized to the box: the ideal distance
+ * between nodes follows from the area per node, so a wide box spreads the network instead of
+ * keeping it in a fixed-size clump. Afterwards the result is stretched to fill the box. With
+ * ≤ 30 nodes a few hundred synchronous iterations are cheaper than a physics library.
  */
 function layout(net: Network, w: number, h: number): Map<number, Pos> {
   const ids = net.nodes.map((n) => n.id);
-  const pos = new Map<number, Pos & { vx: number; vy: number }>();
   const main = ids[0];
+  const cx = w / 2;
+  const cy = h / 2;
+  const iw = w - 2 * PAD_X;
+  const ih = h - 2 * PAD_Y;
+  // Ideal distance: the side of the square each node would get on its own.
+  const L = Math.min(240, Math.max(70, Math.sqrt((iw * ih) / Math.max(1, ids.length)) * 0.8));
+
+  const pos = new Map<number, Pos & { dx: number; dy: number }>();
   ids.forEach((id, i) => {
     const a = (i / Math.max(1, ids.length - 1)) * Math.PI * 2;
-    const r = i === 0 ? 0 : Math.min(w, h) * 0.35;
-    pos.set(id, { x: w / 2 + Math.cos(a) * r, y: h / 2 + Math.sin(a) * r, vx: 0, vy: 0 });
+    const r = i === 0 ? 0 : L;
+    pos.set(id, { x: cx + Math.cos(a) * r * (w / h), y: cy + Math.sin(a) * r, dx: 0, dy: 0 });
   });
-  // Stronger alt evidence → shorter spring towards the main character.
-  const springs = net.edges.map((e) => {
-    const len = e.kind === "alt" ? 170 - Math.min(100, e.weight) : 150 - Math.min(60, e.weight * 3);
-    return { ...e, len: Math.max(70, len) };
-  });
-  const k = 1800;
-  for (let it = 0; it < 320; it++) {
-    const cool = 1 - it / 320;
+  // Stronger alt evidence / more shared killmails → a shorter edge.
+  const springs = net.edges.map((e) => ({
+    ...e,
+    len: L * (e.kind === "alt" ? 1 - Math.min(0.5, e.weight / 200) : 1.1 - Math.min(0.4, e.weight / 50)),
+  }));
+  // Pull towards the middle, harder vertically: the box is wider than tall.
+  const gx = 0.01;
+  const gy = 0.01 * Math.max(1, w / h);
+  const steps = 300;
+  for (let it = 0; it < steps; it++) {
+    const temp = L * 0.5 * (1 - it / steps) + 1;
+    for (const p of pos.values()) {
+      p.dx = (cx - p.x) * gx * L;
+      p.dy = (cy - p.y) * gy * L;
+    }
     for (let i = 0; i < ids.length; i++)
       for (let j = i + 1; j < ids.length; j++) {
         const a = pos.get(ids[i] as number);
         const b = pos.get(ids[j] as number);
         if (!a || !b) continue;
-        const dx = a.x - b.x || 0.01;
+        const dx = a.x - b.x || 0.01 * (i - j);
         const dy = a.y - b.y || 0.01;
-        const d2 = Math.max(dx * dx + dy * dy, 100);
-        const f = k / d2;
-        const d = Math.sqrt(d2);
-        a.vx += (dx / d) * f;
-        a.vy += (dy / d) * f;
-        b.vx -= (dx / d) * f;
-        b.vy -= (dy / d) * f;
+        const d = Math.max(1, Math.hypot(dx, dy));
+        // Only neighbours push: a big cluster would otherwise shove loosely tied nodes (alts with a
+        // single edge) to the far edge of the box.
+        if (d > 2 * L) continue;
+        const f = (L * L) / d;
+        a.dx += (dx / d) * f;
+        a.dy += (dy / d) * f;
+        b.dx -= (dx / d) * f;
+        b.dy -= (dy / d) * f;
       }
     for (const s of springs) {
       const a = pos.get(s.a);
@@ -68,36 +94,50 @@ function layout(net: Network, w: number, h: number): Map<number, Pos> {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d = Math.max(1, Math.hypot(dx, dy));
-      const f = (d - s.len) * 0.02;
-      a.vx += (dx / d) * f;
-      a.vy += (dy / d) * f;
-      b.vx -= (dx / d) * f;
-      b.vy -= (dy / d) * f;
+      // Edges to the main character pull harder, so it ends up inside its cluster, not at its rim.
+      const f = ((d * d) / s.len) * (s.a === main || s.b === main ? 3 : 1);
+      a.dx += (dx / d) * f;
+      a.dy += (dy / d) * f;
+      b.dx -= (dx / d) * f;
+      b.dy -= (dy / d) * f;
     }
     for (const [id, p] of pos) {
-      if (id === main) {
-        p.x = w / 2;
-        p.y = h / 2;
-        p.vx = p.vy = 0;
-        continue;
-      }
-      p.vx += (w / 2 - p.x) * 0.002;
-      p.vy += (h / 2 - p.y) * 0.002;
-      p.x = Math.min(w - 30, Math.max(30, p.x + Math.max(-20, Math.min(20, p.vx)) * cool));
-      p.y = Math.min(h - 30, Math.max(30, p.y + Math.max(-20, Math.min(20, p.vy)) * cool));
-      p.vx *= 0.6;
-      p.vy *= 0.6;
+      // The character the page is about stays in the middle; the rest arranges around it.
+      if (id === main) continue;
+      const d = Math.max(1, Math.hypot(p.dx, p.dy));
+      const step = Math.min(d, temp);
+      p.x += (p.dx / d) * step;
+      p.y += (p.dy / d) * step;
     }
   }
-  return pos;
+
+  // Fill the box: centre the network's bounding box and stretch it, each axis on its own but
+  // never more than twice as much as the other, and never blow up a tiny network.
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const p of pos.values()) {
+    x0 = Math.min(x0, p.x);
+    x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y);
+    y1 = Math.max(y1, p.y);
+  }
+  let sx = Math.min(2.5, iw / Math.max(1, x1 - x0));
+  let sy = Math.min(2.5, ih / Math.max(1, y1 - y0));
+  sx = Math.min(sx, sy * 2);
+  sy = Math.min(sy, sx * 2);
+  const mx = (x0 + x1) / 2;
+  const my = (y0 + y1) / 2;
+  const out = new Map<number, Pos>();
+  for (const [id, p] of pos) out.set(id, { x: cx + (p.x - mx) * sx, y: cy + (p.y - my) * sy });
+  return out;
 }
 
 export function NetworkGraph({ data }: { data: Network }) {
   const router = useRouter();
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
+  const svgRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const height = 440;
+  const height = heightFor(data.nodes.length);
 
   useEffect(() => {
     const el = ref.current;
@@ -107,7 +147,61 @@ export function NetworkGraph({ data }: { data: Network }) {
     return () => ro.disconnect();
   }, []);
 
-  const pos = useMemo(() => layout(data, width, height), [data, width]);
+  const pos = useMemo(() => layout(data, width, height), [data, width, height]);
+  // Nodes the user dragged somewhere else. Kept while the network and the box stay the same
+  // (a page refresh brings an equal network as a new object); a different one starts clean.
+  const layoutKey = `${width}x${height}|${data.nodes.map((n) => n.id).join(",")}|${data.edges
+    .map((e) => `${e.kind}:${e.a}:${e.b}`)
+    .join(",")}`;
+  const [moved, setMoved] = useState<{ key: string; at: Map<number, Pos> }>({ key: "", at: new Map() });
+  const dragged = moved.key === layoutKey ? moved.at : new Map<number, Pos>();
+  const at = (id: number) => dragged.get(id) ?? pos.get(id);
+  const drag = useRef<{ id: number; ox: number; oy: number; sx: number; sy: number; moved: boolean } | null>(
+    null,
+  );
+  /** Set when a drag ended, so the click that follows it does not open the character. */
+  const suppressClick = useRef(false);
+
+  const local = (ev: PointerEvent) => {
+    const r = svgRef.current?.getBoundingClientRect();
+    return { x: ev.clientX - (r?.left ?? 0), y: ev.clientY - (r?.top ?? 0) };
+  };
+  const onPointerDown = (id: number) => (ev: PointerEvent<SVGGElement>) => {
+    if (ev.button !== 0) return;
+    const p = at(id);
+    if (!p) return;
+    const pt = local(ev);
+    drag.current = { id, ox: pt.x - p.x, oy: pt.y - p.y, sx: pt.x, sy: pt.y, moved: false };
+    ev.currentTarget.setPointerCapture(ev.pointerId);
+  };
+  const onPointerMove = (ev: PointerEvent<SVGGElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const pt = local(ev);
+    // A few pixels of jitter are still a click.
+    if (!d.moved && Math.hypot(pt.x - d.sx, pt.y - d.sy) < 4) return;
+    d.moved = true;
+    const next = {
+      x: Math.min(width - 24, Math.max(24, pt.x - d.ox)),
+      y: Math.min(height - 24, Math.max(24, pt.y - d.oy)),
+    };
+    setMoved((m) => ({ key: layoutKey, at: new Map(m.key === layoutKey ? m.at : []).set(d.id, next) }));
+  };
+  const onPointerUp = (ev: PointerEvent<SVGGElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    if (ev.currentTarget.hasPointerCapture(ev.pointerId))
+      ev.currentTarget.releasePointerCapture(ev.pointerId);
+    suppressClick.current = d.moved;
+    drag.current = null;
+  };
+  const open = (id: number) => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    router.push(`/character/${id}`);
+  };
   const byId = useMemo(() => new Map(data.nodes.map((n) => [n.id, n])), [data]);
   const neighbours = useMemo(() => {
     if (hover === null) return null;
@@ -138,15 +232,34 @@ export function NetworkGraph({ data }: { data: Network }) {
           .map((r) => (
             <LegendItem key={r} color={ROLE_COLOR[r]} label={ROLE_LABEL[r]} />
           ))}
-        <span className="text-xs text-muted-foreground">· dashed = alt signal, solid = shared killmails</span>
+        <span className="text-xs text-muted-foreground">
+          · dashed = alt signal, solid = shared killmails · drag a portrait to move it
+        </span>
+        {dragged.size > 0 && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="ml-auto"
+            onClick={() => setMoved({ key: layoutKey, at: new Map() })}
+          >
+            Reset layout
+          </Button>
+        )}
       </div>
       <div ref={ref} className="relative w-full">
-        <svg width={width} height={height} className="block" role="img" aria-label="Character network">
+        <svg
+          ref={svgRef}
+          width={width}
+          height={height}
+          className="block select-none"
+          role="img"
+          aria-label="Character network"
+        >
           <title>Character network</title>
           <g>
             {data.edges.map((e) => {
-              const a = pos.get(e.a);
-              const b = pos.get(e.b);
+              const a = at(e.a);
+              const b = at(e.b);
               if (!a || !b) return null;
               const dim = neighbours && !(neighbours.has(e.a) && neighbours.has(e.b));
               return (
@@ -165,7 +278,7 @@ export function NetworkGraph({ data }: { data: Network }) {
             })}
           </g>
           {data.nodes.map((n) => {
-            const p = pos.get(n.id);
+            const p = at(n.id);
             if (!p) return null;
             const r = n.role === "main" ? 22 : 14 + Math.min(6, n.score / 15 + Math.sqrt(n.sharedKills));
             const dim = neighbours && !neighbours.has(n.id);
@@ -178,12 +291,16 @@ export function NetworkGraph({ data }: { data: Network }) {
                 aria-label={`${n.name ?? n.id}: ${ROLE_LABEL[n.role]}`}
                 transform={`translate(${p.x},${p.y})`}
                 opacity={dim ? 0.25 : 1}
-                className="cursor-pointer outline-none [&:focus-visible>circle:first-child]:stroke-foreground"
+                className="cursor-grab touch-none outline-none active:cursor-grabbing [&:focus-visible>circle:first-child]:stroke-foreground"
                 onMouseEnter={() => setHover(n.id)}
                 onMouseLeave={() => setHover(null)}
                 onFocus={() => setHover(n.id)}
                 onBlur={() => setHover(null)}
-                onClick={() => router.push(`/character/${n.id}`)}
+                onPointerDown={onPointerDown(n.id)}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                onClick={() => open(n.id)}
                 onKeyDown={(ev) => ev.key === "Enter" && router.push(`/character/${n.id}`)}
               >
                 <circle r={r + 2.5} fill="var(--card)" stroke={ROLE_COLOR[n.role]} strokeWidth={2.5} />
