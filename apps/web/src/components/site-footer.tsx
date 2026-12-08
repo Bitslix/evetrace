@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { EntityLink } from "@/components/entity/entity-link";
+import { SupportUs } from "@/components/support-us";
 
 /** Who runs the service: the company and its in-game corporation. */
 const OPERATOR = { site: "https://bitslix.com", label: "Bitslix.com", corpId: 98850534 };
@@ -43,11 +44,8 @@ const COLUMNS = [
   },
   {
     title: "EvETrace",
-    links: [
-      { href: "/about", label: "About" },
-      { href: "/about#different", label: "What’s new" },
-      { href: "/about#credits", label: "Credits" },
-    ],
+    links: [{ href: "/about", label: "About" }],
+    support: true,
   },
 ];
 
@@ -82,6 +80,11 @@ export function SiteFooter() {
                       </Link>
                     </li>
                   ))}
+                  {"support" in c && (
+                    <li>
+                      <SupportUs className="cursor-pointer transition-colors hover:text-foreground" />
+                    </li>
+                  )}
                 </ul>
               </div>
             ))}
