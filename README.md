@@ -61,7 +61,8 @@ old EVE Who link (`/character/…`, `/pilot/…`, `/corporation/…`) and it lan
 - **Characters** – zoomable timeline (corporations → alliances → wars → events → security status → killmail
   density), corporation history with short stays marked, risk badges (corp hopper, war dodger, character sale),
   activity heatmap in EVE time with a time zone estimate, **possible alts** with an explained score,
-  **network** (who they fly with and shoot at), change log.
+  **network** (who they fly with and shoot at), **minimum skill points** estimated from the ships, weapons and
+  fitted modules on their killmails (a lower bound), change log.
 - **Corporations** – membership over time (reconstructed and official), member lists, **flows** (Sankey: where
   members came from and went to), detected mass movements, wars, **recruitment** (description, forum adverts and
   actual joins), alt clusters among current members, activity.
@@ -82,7 +83,8 @@ old EVE Who link (`/character/…`, `/pilot/…`, `/corporation/…`) and it lan
 | [ESI](https://esi.evetech.net/ui/) (EVE Swagger Interface)                       | Characters, corporations, alliances, histories, affiliations, wars |
 | [zKillboard](https://zkillboard.com) (R2Z2 feed and API)                         | Killmails, activity, co-pilots, discovering characters             |
 | [EVE Online forums](https://forums.eveonline.com)                                | Character Bazaar sale threads, recruitment adverts                 |
-| [SDE](https://developers.eveonline.com) (Static Data Export)                     | Ship types, groups, systems, regions                               |
+| [SDE](https://developers.eveonline.com) (Static Data Export)                     | Ship types, groups, systems, regions, required skills              |
+| [EVE Ref](https://docs.everef.net/datasets/reference-data) (reference data)      | Required skills of types the current SDE no longer has             |
 | [EVE image server](https://developers.eveonline.com/docs/services/image-server/) | Portraits, logos and ship renders (loaded by the browser)          |
 
 Every external service is throttled so the worker never gets rate-limited or banned
@@ -122,23 +124,25 @@ Copy the example file and edit it:
 cp .env.example .env
 ```
 
-| Variable                 | Required | Default                   | Purpose                                                              |
-| ------------------------ | :------: | ------------------------- | -------------------------------------------------------------------- |
-| `USER_AGENT`             |   yes    | –                         | Sent to ESI, zKillboard and the forums: app name, site and a contact |
-| `SITE_URL`               |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images      |
-| `DATABASE_URL`           |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute             |
-| `NODE_ENV`               |          | `development`             | `production` also turns on discovery of newly created characters     |
-| `WORKER_CONCURRENCY`     |          | `8`                       | Jobs running at the same time                                        |
-| `WORKER_RESERVED_SLOTS`  |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits     |
-| `ESI_MAX_INFLIGHT`       |          | `20`                      | ESI requests in flight across all jobs                               |
-| `ESI_BASE_URL`           |          | `https://esi.evetech.net` | ESI endpoint                                                         |
-| `ESI_COMPATIBILITY_DATE` |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                            |
-| `WAR_BACKFILL_MIN_ID`    |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                               |
-| `WAR_SYNC_BUDGET`        |          | `900`                     | Wars fetched per `war-sync` run                                      |
-| `WAR_SYNC_DELAY_MS`      |          | `400`                     | Pause between war requests                                           |
-| `SQLITE_MMAP_MB`         |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                       |
-| `SLOW_QUERY_MS`          |          | –                         | The web app logs SQL statements slower than this                     |
-| `WEB_PORT`               |          | `3000`                    | Docker Compose only: host port of the web container                  |
+| Variable                       | Required | Default                   | Purpose                                                              |
+| ------------------------------ | :------: | ------------------------- | -------------------------------------------------------------------- |
+| `USER_AGENT`                   |   yes    | –                         | Sent to every external service: app name, site and a contact         |
+| `SITE_URL`                     |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images      |
+| `DATABASE_URL`                 |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute             |
+| `NODE_ENV`                     |          | `development`             | `production` also turns on discovery of newly created characters     |
+| `WORKER_CONCURRENCY`           |          | `8`                       | Jobs running at the same time                                        |
+| `WORKER_RESERVED_SLOTS`        |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits     |
+| `ESI_MAX_INFLIGHT`             |          | `20`                      | ESI requests in flight across all jobs                               |
+| `ESI_BASE_URL`                 |          | `https://esi.evetech.net` | ESI endpoint                                                         |
+| `ESI_COMPATIBILITY_DATE`       |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                            |
+| `WAR_BACKFILL_MIN_ID`          |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                               |
+| `WAR_SYNC_BUDGET`              |          | `900`                     | Wars fetched per `war-sync` run                                      |
+| `WAR_SYNC_DELAY_MS`            |          | `400`                     | Pause between war requests                                           |
+| `SKILL_ESTIMATE_DAYS`          |          | `365`                     | Skill point floor: killmails this many days before the newest one    |
+| `SKILL_ESTIMATE_MAX_KILLMAILS` |          | `1000`                    | … but at most this many killmails per character                      |
+| `SQLITE_MMAP_MB`               |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                       |
+| `SLOW_QUERY_MS`                |          | –                         | The web app logs SQL statements slower than this                     |
+| `WEB_PORT`                     |          | `3000`                    | Docker Compose only: host port of the web container                  |
 
 ### Run with Docker
 
@@ -388,6 +392,7 @@ the same page still cause a single refresh.
 | `discover-new-characters`                  | 15 s, production   | Probe for newly created character ids                                         |
 | `refresh-character/-corporation/-alliance` | on demand          | Single refresh (page visit, seed)                                             |
 | `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                        |
+| `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails (needs `sde-import`)    |
 
 ### Rate limits
 
@@ -399,6 +404,7 @@ EVETrace is a guest on other people's servers and paces itself accordingly:
 - **zKillboard** – the R2Z2 feed at 10 requests/s (the limit is 15/s, with a one-hour ban above it), the API at
   one request per 1.1 s, gzip and a `User-Agent` on every request.
 - **Forums** – one page every 1.5 s, shared by both forum jobs.
+- **EVE Ref** – one request per second, only for types missing from the SDE; every answer is cached for good.
 - On 429, 420 or 503 a host is left alone until `Retry-After` has passed (for an hour after a zKillboard 403).
   Jobs that hit a paused host go back into the queue without using up an attempt.
 

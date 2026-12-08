@@ -15,6 +15,7 @@ import killmailFeed from "./killmail-feed";
 import { buildStats, buildToplists, discoverNewCharacters, snapshotDaily } from "./periodic-jobs";
 import { recruitmentSync } from "./recruitment-sync";
 import sdeImport from "./sde-import";
+import { skillEstimate } from "./skill-estimate";
 import syncAllianceList from "./sync-alliance-list";
 import type { JobDefinition } from "./types";
 import { warSync } from "./war-sync";
@@ -46,6 +47,7 @@ export const jobs: JobDefinition<any>[] = [
   bazaarSync,
   recruitmentSync,
   warSync,
+  skillEstimate,
   sdeImport,
   dbMaintenance,
 ];

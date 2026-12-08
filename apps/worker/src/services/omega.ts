@@ -1,3 +1,4 @@
+import { REQUIRED_SKILL_ATTRS } from "@evetrace/analysis";
 import type { Db } from "@evetrace/db";
 
 /**
@@ -7,16 +8,6 @@ import type { Db } from "@evetrace/db";
  * public signal is a killmail: a ship, weapon or fitted module that needs a skill above the alpha
  * limit proves the pilot was omega at that moment. Nothing on a killmail proves alpha.
  */
-
-/** dogma attribute pairs: required skill type id → required level */
-const REQUIRED_SKILLS: [skill: number, level: number][] = [
-  [182, 277],
-  [183, 278],
-  [184, 279],
-  [1285, 1286],
-  [1289, 1287],
-  [1290, 1288],
-];
 
 /** Ship, module, charge, drone, fighter. */
 export const OMEGA_CATEGORIES = [6, 7, 8, 18, 87];
@@ -57,7 +48,7 @@ export function omegaOnlyTypes(
     if (!typeIds.has(t._key) || !t.dogmaAttributes) continue;
     const attrs = new Map(t.dogmaAttributes.map((a) => [a.attributeID, a.value]));
     let worst: OmegaType | null = null;
-    for (const [skillAttr, levelAttr] of REQUIRED_SKILLS) {
+    for (const [skillAttr, levelAttr] of REQUIRED_SKILL_ATTRS) {
       const skillId = attrs.get(skillAttr);
       const level = attrs.get(levelAttr) ?? 0;
       if (!skillId || level < 1) continue;

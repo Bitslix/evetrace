@@ -21,6 +21,8 @@ export type RefreshState =
   | "running"
   /** The last attempt failed; the next one is scheduled for `retryAt`. */
   | "retrying"
+  /** Put back without an error (rate limit, or waiting for another job) until `retryAt`. */
+  | "deferred"
   /** Gave up after all attempts. */
   | "failed"
   /** No job (yet): it was just finished or has not been requested. */
@@ -46,6 +48,7 @@ interface JobRow {
   attempts: number;
   max_attempts: number;
   locked_until: number | null;
+  last_error: string | null;
 }
 
 /**
@@ -54,6 +57,11 @@ interface JobRow {
  */
 export function getRefreshStatus(kind: Kind, id: number): RefreshStatus {
   const type = `refresh-${kind}`;
+  return getJobStatus(type, `${type}:${id}`);
+}
+
+/** Like getRefreshStatus, for any job type: the job with `dedupeKey` among the queued `type` jobs. */
+export function getJobStatus(type: string, dedupeKey: string): RefreshStatus {
   const now = Math.floor(Date.now() / 1000);
   const beat = kv<WorkerHeartbeat>("worker:heartbeat")?.value;
   const workerOnline = Boolean(beat && beat.at > now - OFFLINE_AFTER);
@@ -62,13 +70,14 @@ export function getRefreshStatus(kind: Kind, id: number): RefreshStatus {
   const base = { position: null, etaSec: null, retryAt: null, workerOnline, esiOffline };
 
   const job = get<JobRow>(
-    `select id, priority, run_at, attempts, max_attempts, locked_until from jobs where dedupe_key = ?`,
-    `${type}:${id}`,
+    `select id, priority, run_at, attempts, max_attempts, locked_until, last_error from jobs where dedupe_key = ?`,
+    dedupeKey,
   );
   if (!job) return { state: "idle", ...base };
   if (job.locked_until !== null && job.locked_until >= now) return { state: "running", ...base };
   if (job.attempts >= job.max_attempts) return { state: "failed", ...base };
-  if (job.run_at > now) return { state: "retrying", ...base, retryAt: job.run_at };
+  if (job.run_at > now)
+    return { state: job.last_error === null ? "deferred" : "retrying", ...base, retryAt: job.run_at };
 
   // Same order the worker claims in (queue.ts: priority, then run_at), id breaks ties.
   const ahead =

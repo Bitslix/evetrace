@@ -71,6 +71,28 @@ export const corpEvents = sqliteTable(
   (t) => [index("corp_events_corp_idx").on(t.corporationId, t.occurredAt)],
 );
 
+/**
+ * Lower bound for a character's skill points: the required skills (with prerequisites) of the
+ * ships, weapons and fitted modules on their last killmails. Filled by the `skill-estimate` job.
+ */
+export const characterSkillEstimates = sqliteTable("character_skill_estimates", {
+  characterId: integer("character_id").primaryKey(),
+  minSp: integer("min_sp").notNull(),
+  /** Skills in the closure. */
+  skillCount: integer("skill_count").notNull(),
+  killmailsUsed: integer("killmails_used").notNull(),
+  oldestKillmailAt: ts("oldest_killmail_at"),
+  /** Newest killmail used: a newer `characters.last_killmail_at` makes the estimate stale. */
+  newestKillmailAt: ts("newest_killmail_at"),
+  /** Type with the largest SP share, for the tooltip. */
+  topTypeId: integer("top_type_id"),
+  /** Types without skill data (neither SDE nor EVE Ref); their requirements are missing. */
+  unknownTypes: integer("unknown_types").notNull().default(0),
+  /** `sde:build` the estimate was computed with. */
+  sdeBuild: integer("sde_build"),
+  computedAt: ts("computed_at").notNull(),
+});
+
 /** Precomputed blobs (top lists, stats) – replaces the Redis keys of the old site. */
 export const kvCache = sqliteTable("kv_cache", {
   key: text("key").primaryKey(),

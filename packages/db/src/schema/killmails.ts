@@ -17,6 +17,11 @@ export const killmails = sqliteTable(
     isSolo: bool("is_solo").notNull().default(false),
     attackerCount: integer("attacker_count").notNull().default(0),
     warId: integer("war_id"),
+    /**
+     * Distinct type ids fitted on the victim (low/mid/high, rigs, subsystems), sorted and comma
+     * separated. '' = nothing fitted, null = not known (killmail stored before this was recorded).
+     */
+    victimFit: text("victim_fit"),
     /** Activity/co-pilot aggregates already applied for this killmail. */
     aggregated: bool("aggregated").notNull().default(false),
   },

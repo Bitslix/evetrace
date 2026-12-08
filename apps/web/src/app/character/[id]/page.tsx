@@ -25,6 +25,7 @@ import { OWNERSHIP_LABEL, OwnershipCard } from "@/components/ownership-card";
 import { EntityPageSkeleton } from "@/components/page-skeleton";
 import { PendingEntity } from "@/components/pending";
 import { SecStatus } from "@/components/sec-status";
+import { SkillEstimateLine } from "@/components/skill-estimate-line";
 import { Stat } from "@/components/stat";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,10 +34,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { type ActivityData, getActivity } from "@/lib/data/activity";
 import { type AltCandidate, getAltCandidates } from "@/lib/data/alts";
 import { type CharacterPage, getCharacterPage } from "@/lib/data/characters";
-import { requestKillmailBackfill, requestRefresh } from "@/lib/data/db";
+import { requestKillmailBackfill, requestRefresh, requestSkillEstimate } from "@/lib/data/db";
 import { getCharacterNetwork, type Network } from "@/lib/data/network";
 import { getOwnership, type Ownership } from "@/lib/data/ownership";
 import { getRefreshStatus } from "@/lib/data/queue";
+import { getSkillEstimate, type SkillEstimateView } from "@/lib/data/skills";
 import { getCharacterTimeline, type CharacterTimeline as TimelineData } from "@/lib/data/timeline";
 import { type CharacterWars, getCharacterWars } from "@/lib/data/wars";
 import { fmtDate, fmtDateTime, fmtDuration, fmtIsk, fmtNum, fmtRelative } from "@/lib/format";
@@ -96,7 +98,8 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
   }
   if (data.info.last_esi_update === null || data.info.history_stale) requestRefresh("character", id);
   requestKillmailBackfill("character", id);
-  const [timeline, activity, alts, network, ownership, wars] = await Promise.all([
+  requestSkillEstimate(id);
+  const [timeline, activity, alts, network, ownership, wars, skills] = await Promise.all([
     getCharacterTimeline(id),
     getActivity("character", id),
     getAltCandidates(id),
@@ -111,6 +114,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
         is_npc: h.is_npc,
       })),
     ),
+    getSkillEstimate(id),
   ]);
   return (
     <CharacterDetails
@@ -121,6 +125,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
       network={network}
       ownership={ownership}
       wars={wars}
+      skills={skills}
     />
   );
 }
@@ -212,6 +217,7 @@ function CharacterDetails({
   network,
   ownership,
   wars,
+  skills,
 }: {
   data: CharacterPage;
   timeline: TimelineData;
@@ -220,6 +226,7 @@ function CharacterDetails({
   network: Network;
   ownership: Ownership;
   wars: CharacterWars;
+  skills: SkillEstimateView;
 }) {
   const { info, history, changes, totals, secHistory } = data;
   const now = Math.floor(Date.now() / 1000);
@@ -369,6 +376,7 @@ function CharacterDetails({
                 {fmtRelative(info.last_killmail_at, now)}
               </span>
             </Stat>
+            <SkillEstimateLine view={skills} />
           </>
         }
       />

@@ -53,6 +53,7 @@ export function configureHost(host: string, minIntervalMs: number, banOn403 = fa
 configureHost("r2z2.zkillboard.com", 100, true);
 configureHost("zkillboard.com", 1100, true);
 configureHost("forums.eveonline.com", 1500);
+configureHost("ref-data.everef.net", 1000);
 
 /** Hosts we know nothing about still get a gentle default. */
 const DEFAULT_INTERVAL_MS = 1000;

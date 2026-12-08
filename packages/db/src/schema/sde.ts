@@ -1,4 +1,4 @@
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /** Static Data Export (CCP). Filled by the `sde-import` worker job. */
 
@@ -61,4 +61,21 @@ export const sdeOmegaTypes = sqliteTable("sde_omega_types", {
   skillId: integer("skill_id").notNull(),
   level: integer("level").notNull(),
   alphaLevel: integer("alpha_level").notNull(),
+});
+
+/** Direct required skills of every type that has any (typeDogma), skills included (= prerequisites). */
+export const sdeTypeSkills = sqliteTable(
+  "sde_type_skills",
+  {
+    typeId: integer("type_id").notNull(),
+    skillId: integer("skill_id").notNull(),
+    level: integer("level").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.typeId, t.skillId] })],
+);
+
+/** Rank (training time multiplier, dogma attribute 275) of every skill. */
+export const sdeSkillRanks = sqliteTable("sde_skill_ranks", {
+  skillId: integer("skill_id").primaryKey(),
+  rank: real("rank").notNull(),
 });

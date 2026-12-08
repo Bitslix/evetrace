@@ -18,12 +18,45 @@ interface Hint {
   pollMs: number | null;
 }
 
-function describe(s: RefreshStatus, now: number): Hint {
+/** Wording of the job-specific states; the default is the entity fetch from ESI. */
+export interface StatusCopy {
+  failed: string;
+  failedTitle: string;
+  running: string;
+  runningTitle: string;
+  /** Prefix of "… · retry in 2 min" after a failed attempt. */
+  retrying: string;
+  /** Prefix of "… · retry in 2 min" when the job was put back without an error. */
+  deferred: string;
+  deferredTitle: string;
+  /** Prefix of "… · queue position 3 · about 40 s". */
+  queued: string;
+  /** Plural noun for the queued tooltip: "3 fetches are ahead of this one". */
+  queuedNoun: string;
+  idle: string;
+  idleTitle: string;
+}
+
+export const ESI_FETCH_COPY: StatusCopy = {
+  failed: "ESI fetch failed",
+  failedTitle: "The worker gave up on this entity after several attempts. It is retried with the next sweep.",
+  running: "fetching from ESI now…",
+  runningTitle: "The worker is loading this entity.",
+  retrying: "ESI request failed",
+  deferred: "ESI request failed",
+  deferredTitle: "The last attempt failed; the worker tries again automatically.",
+  queued: "updating from ESI",
+  queuedNoun: "fetches",
+  idle: "updating from ESI…",
+  idleTitle: "The worker has just loaded this entity; the page catches up in a moment.",
+};
+
+function describe(s: RefreshStatus, now: number, copy: StatusCopy): Hint {
   const place = s.position ? `queue position ${s.position}` : "queued";
   if (s.state === "failed")
     return {
-      text: "ESI fetch failed",
-      title: "The worker gave up on this entity after several attempts. It is retried with the next sweep.",
+      text: copy.failed,
+      title: copy.failedTitle,
       icon: "alert",
       pollMs: null,
     };
@@ -44,28 +77,36 @@ function describe(s: RefreshStatus, now: number): Hint {
     };
   if (s.state === "running")
     return {
-      text: "fetching from ESI now…",
-      title: "The worker is loading this entity.",
+      text: copy.running,
+      title: copy.runningTitle,
       icon: "spin",
       pollMs: 3000,
     };
+  const retryIn = (s.retryAt ?? now) - now < 60 ? "in a moment" : `in ${wait((s.retryAt ?? now) - now)}`;
+  if (s.state === "deferred")
+    return {
+      text: `${copy.deferred} · retry ${retryIn}`,
+      title: copy.deferredTitle,
+      icon: "clock",
+      pollMs: 10_000,
+    };
   if (s.state === "retrying")
     return {
-      text: `ESI request failed · retry ${(s.retryAt ?? now) - now < 60 ? "in a moment" : `in ${wait((s.retryAt ?? now) - now)}`}`,
+      text: `${copy.retrying} · retry ${retryIn}`,
       title: "The last attempt failed; the worker tries again automatically.",
       icon: "clock",
       pollMs: 10_000,
     };
   if (s.state === "queued")
     return {
-      text: `updating from ESI · ${place}${s.etaSec ? ` · ${wait(s.etaSec)}` : ""}`,
-      title: `${(s.position ?? 1) - 1} fetches are ahead of this one in the worker's queue. The time is an estimate from recent run times.`,
+      text: `${copy.queued} · ${place}${s.etaSec ? ` · ${wait(s.etaSec)}` : ""}`,
+      title: `${(s.position ?? 1) - 1} ${copy.queuedNoun} are ahead of this one in the worker's queue. The time is an estimate from recent run times.`,
       icon: "spin",
       pollMs: s.etaSec && s.etaSec > 120 ? 15_000 : 4000,
     };
   return {
-    text: "updating from ESI…",
-    title: "The worker has just loaded this entity; the page catches up in a moment.",
+    text: copy.idle,
+    title: copy.idleTitle,
     icon: "spin",
     pollMs: 4000,
   };
@@ -75,9 +116,18 @@ function describe(s: RefreshStatus, now: number): Hint {
  * Live state of the worker's fetch of this entity: queue position and a rough wait, or why it
  * is not moving (updater offline, ESI downtime). Polls the page while there is something to wait for.
  */
-export function RefreshStatusHint({ status, className }: { status: RefreshStatus; className?: string }) {
+export function RefreshStatusHint({
+  status,
+  className,
+  copy = ESI_FETCH_COPY,
+}: {
+  status: RefreshStatus;
+  className?: string;
+  /** Texts for a job other than the entity fetch. */
+  copy?: StatusCopy;
+}) {
   const now = Math.floor(Date.now() / 1000);
-  const hint = describe(status, now);
+  const hint = describe(status, now, copy);
   const Icon = hint.icon === "spin" ? LoaderCircleIcon : hint.icon === "clock" ? ClockIcon : CircleAlertIcon;
   return (
     <span
