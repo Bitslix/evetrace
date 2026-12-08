@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        EvETrace builds everything from public data (ESI, zKillboard, the EVE forums and the SDE).
+        EVETrace builds everything from public data (ESI, zKillboard, the EVE forums and the SDE).
         Some data takes time to sync, and some of it is only an estimate. Two things to keep in mind:
 
         - **Alt matches and character transfer hints are indications, not proof.** Each match shows which
@@ -28,7 +28,7 @@ body:
   - type: input
     id: url
     attributes:
-      label: EvETrace URL
+      label: EVETrace URL
       description: Link to the page that shows the wrong data.
       placeholder: https://evetrace.app/character/...
     validations:
@@ -59,7 +59,7 @@ body:
     id: wrong
     attributes:
       label: What is wrong?
-      description: What does EvETrace show?
+      description: What does EVETrace show?
     validations:
       required: true
 

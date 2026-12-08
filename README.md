@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" alt="EvETrace logo" width="96" height="96" />
+<img src="docs/images/logo.svg" alt="EVETrace logo" width="96" height="96" />
 
-# EvETrace
+# EVETrace
 
 **Who's behind that name?**<br />
 Background checks for EVE Online: employment histories, timelines, killmail activity,
@@ -24,7 +24,7 @@ networks and possible alts for every capsuleer, corporation and alliance in New 
 
 <br />
 
-<img src="docs/images/home.png" alt="EvETrace start page" width="100%" />
+<img src="docs/images/home.png" alt="EVETrace start page" width="100%" />
 
 <table>
   <tr>
@@ -43,7 +43,7 @@ networks and possible alts for every capsuleer, corporation and alliance in New 
 
 ## What it's for
 
-EvETrace is a tracing tool. Put in a name and see where that pilot, corporation or alliance has been,
+EVETrace is a tracing tool. Put in a name and see where that pilot, corporation or alliance has been,
 who they keep company with, and what their history says about them.
 
 - **Tracing** – before you hand someone roles, hangar access or a seat in fleet, follow their full trail of
@@ -206,7 +206,7 @@ permanent redirect; put your own hosts there.
 
 ### How the database fills up
 
-ESI has no public member lists, so EvETrace learns about characters as it goes:
+ESI has no public member lists, so EVETrace learns about characters as it goes:
 
 - **Killmail feed** – every killmail from zKillboard's R2Z2 feed adds its participants, their corporations and
   alliances. This is the main source and starts right away.
@@ -389,7 +389,7 @@ the same page still cause a single refresh.
 
 ### Rate limits
 
-EvETrace is a guest on other people's servers and paces itself accordingly:
+EVETrace is a guest on other people's servers and paces itself accordingly:
 
 - **ESI** – follows the rate-limit groups (`X-Ratelimit-*`) and the error limit, pauses only the affected group
   on 429 and everything on 420, uses ETags so unchanged data costs nothing, caps requests in flight
@@ -457,14 +457,14 @@ Forks, self-hosted instances and contributions are all welcome.
 
 - **Features and fixes** – open an issue to talk an idea through, or send a pull request. New analysis, data
   sources and better heuristics are especially welcome.
-- **Design is fixed** – the look, theme and page structure of EvETrace stay as they are. Pull requests add to
+- **Design is fixed** – the look, theme and page structure of EVETrace stay as they are. Pull requests add to
   the site within that design rather than redesigning it. Your own fork is, of course, yours to change.
 - Before opening a pull request, run `pnpm typecheck && pnpm lint && pnpm test`.
 
 ## Credits
 
 - Squizz Caphinator for EVE Who and [zKillboard](https://zkillboard.com), which set the standard for this kind of
-  tool and still provide the killmails EvETrace learns from.
+  tool and still provide the killmails EVETrace learns from.
 - CCP Games / Fenris Creations for ESI, the SDE, the image server and the forums.
 - Run by [Bitslix](https://bitslix.com), in game Bitslix Inc. Ideas, bugs or a pilot that looks wrong?
   Open an issue or send an EVE mail to the corporation.
@@ -478,6 +478,6 @@ property of CCP hf. and are used under the EVE developer license; they are not c
 
 <sub>
 © CCP hf., operating as Fenris Creations. All rights reserved. "EVE", "EVE Online", "CCP", "Fenris Creations" and
-all related logos and images are trademarks or registered trademarks of CCP hf. EvETrace is a fan project and
+all related logos and images are trademarks or registered trademarks of CCP hf. EVETrace is a fan project and
 not affiliated with or endorsed by Fenris Creations.
 </sub>

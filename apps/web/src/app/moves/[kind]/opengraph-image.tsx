@@ -3,7 +3,7 @@ import { OG_SIZE, pageOgImage, siteOgImage } from "@/lib/og";
 
 export const size = OG_SIZE;
 export const contentType = "image/png";
-export const alt = "Latest movements in New Eden on EvETrace";
+export const alt = "Latest movements in New Eden on EVETrace";
 
 export function generateStaticParams() {
   return MOVE_KINDS.map((kind) => ({ kind }));

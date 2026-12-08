@@ -44,7 +44,7 @@ const COLUMNS = [
     ],
   },
   {
-    title: "EvETrace",
+    title: "EVETrace",
     links: [{ href: "/about", label: "About" }],
     support: true,
   },
@@ -96,7 +96,7 @@ export function SiteFooter() {
             <p data-ui="legal-notice">
               © CCP hf., operating as Fenris Creations. All rights reserved. "EVE", "EVE Online", "CCP",
               "Fenris Creations" and all related logos and images are trademarks or registered trademarks of
-              CCP hf. EvETrace is a fan project and not affiliated with or endorsed by Fenris Creations.
+              CCP hf. EVETrace is a fan project and not affiliated with or endorsed by Fenris Creations.
             </p>
             <p className="text-muted-foreground">
               Ship renders, portraits and logos come from Fenris Creations’{" "}
@@ -132,7 +132,7 @@ export function SiteFooter() {
                 className="text-foreground"
               />
             </p>
-            <p>EvETrace · data via ESI, zKillboard and the EVE Online forums, times in EVE time (UTC)</p>
+            <p>EVETrace · data via ESI, zKillboard and the EVE Online forums, times in EVE time (UTC)</p>
           </div>
           <a
             href="#top"

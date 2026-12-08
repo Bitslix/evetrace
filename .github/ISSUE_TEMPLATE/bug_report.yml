@@ -1,5 +1,5 @@
 name: Bug report
-description: Something on EvETrace is broken, crashes or behaves unexpectedly.
+description: Something on EVETrace is broken, crashes or behaves unexpectedly.
 title: "[Bug]: "
 labels: ["bug"]
 body:

@@ -109,7 +109,7 @@ test("robots, sitemap, manifest and icons are served", async ({ request }) => {
   expect(sitemap).toContain("<urlset");
   expect(sitemap).toContain("/moves/biomassed</loc>");
   const manifest = await (await request.get("/manifest.webmanifest")).json();
-  expect(manifest.short_name).toBe("EvETrace");
+  expect(manifest.short_name).toBe("EVETrace");
   for (const path of ["/favicon.ico", "/icon.svg", "/apple-icon.png", "/icon-192.png", "/icon-512.png"])
     expect((await request.get(path)).status(), path).toBe(200);
 });

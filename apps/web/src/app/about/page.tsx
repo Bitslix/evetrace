@@ -10,7 +10,7 @@ import { pageMetadata } from "@/lib/seo";
 export const metadata: Metadata = pageMetadata({
   title: "About",
   description:
-    "Why EvETrace exists: a modern take on EVE Who by a pilot who first used it in 2013 and came back to New Eden after years away, with more detail on every capsuleer, corporation and alliance.",
+    "Why EVETrace exists: a modern take on EVE Who by a pilot who first used it in 2013 and came back to New Eden after years away, with more detail on every capsuleer, corporation and alliance.",
   path: PAGE_COPY.about.path,
 });
 
@@ -127,7 +127,7 @@ export default function AboutPage() {
             <span className="text-primary">rebuilt.</span>
           </h1>
           <p className="max-w-[48ch] text-[clamp(1.25rem,1.7cqi,2rem)] leading-snug">
-            EvETrace is a modern background check for New Eden, built by a pilot who used EVE Who years ago
+            EVETrace is a modern background check for New Eden, built by a pilot who used EVE Who years ago
             and has just come back after a long break.
           </p>
         </div>
@@ -165,12 +165,12 @@ export default function AboutPage() {
               keeps showing up next to them, and which other names might belong to the same player.
             </p>
             <p>
-              So I decided to build a new version of my own, for anyone who wants to use it. EvETrace keeps
+              So I decided to build a new version of my own, for anyone who wants to use it. EVETrace keeps
               what made EVE Who great (fast lookups, complete employment histories, simple links) and adds a
               lot more information and detail on top, in an interface that feels at home on today’s screens.
               The paths are the same as on EVE Who: swap the domain in an old link (say{" "}
               <span className="text-foreground">/character/…</span> or{" "}
-              <span className="text-foreground">/pilot/…</span>) for EvETrace and it lands on the right page.
+              <span className="text-foreground">/pilot/…</span>) for EVETrace and it lands on the right page.
             </p>
             <p className="text-foreground">Fly safe, o7</p>
           </div>
@@ -198,7 +198,7 @@ export default function AboutPage() {
             What it’s for
           </h2>
           <p className="mt-4 max-w-[64ch] text-lg text-muted-foreground">
-            EvETrace is a tracing tool. Put in a name and see where that pilot, corporation or alliance has
+            EVETrace is a tracing tool. Put in a name and see where that pilot, corporation or alliance has
             been, who they keep company with, and what their history says about them.
           </p>
         </div>
@@ -231,14 +231,14 @@ export default function AboutPage() {
         </div>
       </section>
 
-      {/* what EvETrace adds */}
+      {/* what EVETrace adds */}
       <section id="different" aria-labelledby="different-title" className="scroll-mt-6 space-y-[var(--gap)]">
         <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)]" style={i(12)}>
           <h2 id="different-title" className="display text-[clamp(1.75rem,2.4cqi,3.5rem)]">
             What’s new here
           </h2>
           <p className="mt-4 max-w-[64ch] text-lg text-muted-foreground">
-            Every dossier still starts with the employment history. Around it, EvETrace adds the context
+            Every dossier still starts with the employment history. Around it, EVETrace adds the context
             recruiters and intel folks usually piece together by hand.
           </p>
         </div>
@@ -267,7 +267,7 @@ export default function AboutPage() {
             Open source
           </h2>
           <p className="mt-4 max-w-[64ch] text-lg text-muted-foreground">
-            EvETrace is open source under the MIT license. The whole thing is public: the web app, the worker
+            EVETrace is open source under the MIT license. The whole thing is public: the web app, the worker
             that collects the data, and the analysis behind alts, wars and recruitment.
           </p>
           <ul className="mt-8 grid gap-x-10 gap-y-6 sm:grid-cols-3">
@@ -315,7 +315,7 @@ export default function AboutPage() {
               <a href="https://zkillboard.com" className="text-foreground underline-offset-2 hover:underline">
                 zKillboard
               </a>
-              , which set the standard for this kind of tool and still provide the killmails EvETrace learns
+              , which set the standard for this kind of tool and still provide the killmails EVETrace learns
               from.
             </p>
             <p>
@@ -330,7 +330,7 @@ export default function AboutPage() {
               people up.
             </p>
             <p>
-              EvETrace is a fan project, run by{" "}
+              EVETrace is a fan project, run by{" "}
               <EntityLink
                 kind="corporation"
                 id={98850534}

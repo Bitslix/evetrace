@@ -17,8 +17,8 @@ const nav = [
 export function SiteHeader() {
   return (
     <header id="top" className="page flex h-16 items-center gap-6">
-      <Link href="/" className="display text-2xl leading-none" aria-label="EvETrace home">
-        Eve<span className="text-primary">trace</span>
+      <Link href="/" className="display text-2xl leading-none" aria-label="EVETrace home">
+        EVE<span className="text-primary">trace</span>
       </Link>
       <nav className="hidden items-center gap-5 text-[0.9375rem] md:flex" aria-label="Main">
         {nav.map((n) => (

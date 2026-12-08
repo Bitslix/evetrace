@@ -29,7 +29,7 @@ import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
 
 export const metadata: Metadata = {
   ...pageMetadata({ description: SITE_DESCRIPTION, path: "/" }),
-  title: { absolute: "EvETrace · Background checks for EVE Online" },
+  title: { absolute: "EVETrace · Background checks for EVE Online" },
 };
 
 const i = (n: number) => ({ "--i": n }) as CSSProperties;

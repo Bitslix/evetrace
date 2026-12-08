@@ -18,7 +18,7 @@ export const PAGE_COPY = {
     path: "/stats",
     eyebrow: "New Eden in numbers",
     title: "Statistics",
-    text: "Characters, corporations, alliances and killmails EvETrace knows about, refreshed every four hours.",
+    text: "Characters, corporations, alliances and killmails EVETrace knows about, refreshed every four hours.",
   },
   compare: {
     path: "/compare",
@@ -29,8 +29,8 @@ export const PAGE_COPY = {
   about: {
     path: "/about",
     eyebrow: "About",
-    title: "About EvETrace",
-    text: "Why EvETrace exists: a modern take on EVE Who, with more detail on every capsuleer, corporation and alliance.",
+    title: "About EVETrace",
+    text: "Why EVETrace exists: a modern take on EVE Who, with more detail on every capsuleer, corporation and alliance.",
   },
 } as const;
 

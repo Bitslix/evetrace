@@ -6,6 +6,6 @@ contact_links:
   - name: Self-hosting guide
     url: https://github.com/Bitslix/evetrace#self-hosting
     about: Setup, configuration, Docker and reverse proxy – check the README before asking.
-  - name: About EvETrace
+  - name: About EVETrace
     url: https://evetrace.app/about
-    about: What EvETrace is, where its data comes from and how to reach Bitslix in game.
+    about: What EVETrace is, where its data comes from and how to reach Bitslix in game.

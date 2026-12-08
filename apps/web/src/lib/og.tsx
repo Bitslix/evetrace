@@ -54,7 +54,7 @@ async function render(children: ReactNode, strip = true): Promise<ImageResponse>
       <div style={{ display: "flex", flexDirection: "column", flex: 1, padding: "56px 64px 40px" }}>
         {children}
       </div>
-      {/* The security ramp as a closing strip: recognisable as EvETrace even as a thumbnail. */}
+      {/* The security ramp as a closing strip: recognisable as EVETrace even as a thumbnail. */}
       {strip && (
         <div style={{ display: "flex", height: 14 }}>
           {RAMP.map((c) => (

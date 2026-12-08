@@ -70,7 +70,7 @@ export interface CorpWars {
   periods: WarPeriod[];
   /** Distinct wars on record: all, declared by or on the corp itself, and through its alliances. */
   record: { total: number; own: number; alliance: number };
-  /** Declaration of the oldest war EvETrace has read from ESI; older wars are not on record. */
+  /** Declaration of the oldest war EVETrace has read from ESI; older wars are not on record. */
   recordSince: number | null;
   /** When the worker last read wars from ESI; null = never. */
   syncedAt: number | null;

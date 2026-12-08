@@ -4,7 +4,7 @@ import { entityOgImage, n, OG_SIZE } from "@/lib/og";
 
 export const size = OG_SIZE;
 export const contentType = "image/png";
-export const alt = "Character summary on EvETrace";
+export const alt = "Character summary on EVETrace";
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);

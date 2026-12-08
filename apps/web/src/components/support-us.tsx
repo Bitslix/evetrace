@@ -45,7 +45,7 @@ export function SupportUs({ className }: { className?: string }) {
           </DialogTrigger>
         </TooltipTrigger>
         <TooltipContent side="top" sideOffset={6}>
-          Like EvETrace? You can support us with ISK in game.
+          Like EVETrace? You can support us with ISK in game.
         </TooltipContent>
       </Tooltip>
       <DialogContent className="sm:max-w-md" data-ui="support-dialog">
@@ -55,7 +55,7 @@ export function SupportUs({ className }: { className?: string }) {
           </div>
           <DialogTitle className="text-base">Thank you, capsuleer!</DialogTitle>
           <DialogDescription>
-            EvETrace is free and has no ads. If it saves you time when you vet a pilot or read a corporation,
+            EVETrace is free and has no ads. If it saves you time when you vet a pilot or read a corporation,
             a few ISK help keep it running.
           </DialogDescription>
         </DialogHeader>

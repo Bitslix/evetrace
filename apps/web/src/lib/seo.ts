@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-export const SITE_NAME = "EvETrace";
+export const SITE_NAME = "EVETrace";
 export const SITE_DESCRIPTION =
   "Background checks on EVE Online characters, corporations and alliances for recruiters and intel: corp histories, timelines, killmail activity and possible alts.";
 
@@ -15,7 +15,7 @@ export function clip(text: string, max = 160): string {
 /**
  * Title, description, canonical URL and the matching Open Graph / X fields for one page.
  * og:title and twitter:title are left out on purpose: Next fills them from the page title,
- * template included ("Name · EvETrace"). Images come from the opengraph-image files.
+ * template included ("Name · EVETrace"). Images come from the opengraph-image files.
  */
 export function pageMetadata({
   title,

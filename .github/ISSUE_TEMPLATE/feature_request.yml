@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Ideas are welcome – new analysis, data sources and better heuristics especially.
-        Please note that the **look, theme and page structure of EvETrace are fixed**. Features are added
+        Please note that the **look, theme and page structure of EVETrace are fixed**. Features are added
         within that design rather than redesigning it.
 
   - type: dropdown
@@ -34,7 +34,7 @@ body:
     id: problem
     attributes:
       label: What problem would this solve?
-      description: What are you trying to find out or do that EvETrace does not help with today?
+      description: What are you trying to find out or do that EVETrace does not help with today?
       placeholder: When I check a recruit, I can't see ...
     validations:
       required: true

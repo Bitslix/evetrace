@@ -2,7 +2,7 @@ import { expect, sample, test } from "./fixtures";
 
 test("home board renders figures, rankings and departures", async ({ page, errors }) => {
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "EvETrace" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "EVETrace" }).first()).toBeVisible();
   const entityLinks = page.locator(
     'main a[href^="/character/"], main a[href^="/corporation/"], main a[href^="/alliance/"]',
   );
