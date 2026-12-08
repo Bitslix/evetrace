@@ -160,8 +160,10 @@ docker compose exec -w /app worker pnpm worker seed --corp 98127387   # optional
 
 To update, run `scripts/deploy.sh`. It pulls, builds the new images while the old containers keep serving,
 replaces the worker, then starts the new web container next to the old one and retires the old one once the new
-one answers, so visitors are not dropped. That swap needs a reverse proxy that reaches the web container through
-a shared Docker network instead of a published port, for example a `docker-compose.override.yml` like this:
+one answers, so visitors are not dropped. `ONLY=web scripts/deploy.sh` builds and swaps only the web container and
+leaves the worker running, for changes that touch no migrations or shared packages; `ONLY=worker` does the reverse.
+The web swap needs a reverse proxy that reaches the web container through a shared Docker network instead of a
+published port, for example a `docker-compose.override.yml` like this:
 
 ```yaml
 services:

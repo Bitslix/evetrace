@@ -11,8 +11,19 @@
 #
 #   scripts/deploy.sh              # from the repository root on the server
 #   SKIP_PULL=1 scripts/deploy.sh  # deploy the checkout as it is
+#   ONLY=web scripts/deploy.sh     # build and swap only the web container (front-end changes)
+#   ONLY=worker scripts/deploy.sh  # build and replace only the worker
+#
+# ONLY=web leaves the running worker as it is, so it must not be used when the change touches
+# migrations or code the worker shares (packages/*): the worker applies migrations on start.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+ONLY=${ONLY:-}
+case "$ONLY" in
+  "" | web | worker) ;;
+  *) echo "ONLY must be web or worker, not '$ONLY'" >&2; exit 2 ;;
+esac
 
 # Prerendered pages that are worth refreshing before visitors see them.
 WARM_PATHS=(/ /corp /alli /stats /about)
@@ -30,11 +41,22 @@ if [ -z "${SKIP_PULL:-}" ]; then
   git pull --ff-only
 fi
 
-log "building images (the running containers keep serving)"
-docker compose build
+if [ -n "$ONLY" ]; then
+  log "building the $ONLY image only (the running containers keep serving)"
+  docker compose build "$ONLY"
+else
+  log "building images (the running containers keep serving)"
+  docker compose build
+fi
 
-log "replacing the worker"
-docker compose up -d --no-deps worker
+if [ "$ONLY" != web ]; then
+  log "replacing the worker"
+  docker compose up -d --no-deps worker
+fi
+if [ "$ONLY" = worker ]; then
+  log "done (web left as it is)"
+  exit 0
+fi
 
 old=$(docker compose ps -q web)
 # Prints host:port when published; ":0" (still exit 0) when it is not.
