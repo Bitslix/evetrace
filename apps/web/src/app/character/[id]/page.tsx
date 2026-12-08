@@ -1,4 +1,12 @@
-import { corpHopper, HOPPER_LABEL, type HopperLevel, hopperHint } from "@evetrace/analysis";
+import {
+  corpHopper,
+  DODGE_LABEL,
+  type DodgeLevel,
+  dodgeHint,
+  HOPPER_LABEL,
+  type HopperLevel,
+  hopperHint,
+} from "@evetrace/analysis";
 import { isNpcCorp } from "@evetrace/shared";
 import type { Metadata } from "next";
 import { io } from "next/cache";
@@ -29,6 +37,7 @@ import { requestKillmailBackfill, requestRefresh } from "@/lib/data/db";
 import { getCharacterNetwork, type Network } from "@/lib/data/network";
 import { getOwnership, type Ownership } from "@/lib/data/ownership";
 import { getCharacterTimeline, type CharacterTimeline as TimelineData } from "@/lib/data/timeline";
+import { type CharacterWars, getCharacterWars } from "@/lib/data/wars";
 import { fmtDate, fmtDateTime, fmtDuration, fmtIsk, fmtNum, fmtRelative } from "@/lib/format";
 import { plausibleId, resolveIdParam } from "@/lib/route-id";
 import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
@@ -86,12 +95,21 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
   }
   if (data.info.last_esi_update === null || data.info.history_stale) requestRefresh("character", id);
   requestKillmailBackfill("character", id);
-  const [timeline, activity, alts, network, ownership] = await Promise.all([
+  const [timeline, activity, alts, network, ownership, wars] = await Promise.all([
     getCharacterTimeline(id),
     getActivity("character", id),
     getAltCandidates(id),
     getCharacterNetwork(id),
     getOwnership(id),
+    getCharacterWars(
+      id,
+      data.history.map((h) => ({
+        corporation_id: h.corporation_id,
+        start_date: h.start_date,
+        end_date: h.end_date,
+        is_npc: h.is_npc,
+      })),
+    ),
   ]);
   return (
     <CharacterDetails
@@ -101,6 +119,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
       alts={alts}
       network={network}
       ownership={ownership}
+      wars={wars}
     />
   );
 }
@@ -114,7 +133,9 @@ interface Flag {
 const HOPPER_TONE: Record<HopperLevel, Flag["tone"]> = { possible: "info", hopper: "warn", serial: "danger" };
 
 /** Heuristic risk flags – shown as badges in the header. */
-function riskFlags({ info, history }: CharacterPage, now: number): Flag[] {
+const DODGE_TONE: Record<DodgeLevel, Flag["tone"]> = { possible: "warn", dodger: "danger" };
+
+function riskFlags({ info, history }: CharacterPage, wars: CharacterWars, now: number): Flag[] {
   const flags: Flag[] = [];
   if (info.is_biomassed)
     flags.push({ label: "Biomassed", hint: "Character was deleted (Doomheim).", tone: "danger" });
@@ -151,6 +172,9 @@ function riskFlags({ info, history }: CharacterPage, now: number): Flag[] {
       hint: hopperHint(hopper),
       tone: HOPPER_TONE[hopper.level],
     });
+  const dodge = wars.dodging;
+  if (dodge.level)
+    flags.push({ label: DODGE_LABEL[dodge.level], hint: dodgeHint(dodge), tone: DODGE_TONE[dodge.level] });
   const shortStays = history.filter(
     (h) => !h.is_npc && h.end_date && h.end_date - h.start_date < 7 * DAY,
   ).length;
@@ -186,6 +210,7 @@ function CharacterDetails({
   alts,
   network,
   ownership,
+  wars,
 }: {
   data: CharacterPage;
   timeline: TimelineData;
@@ -193,10 +218,22 @@ function CharacterDetails({
   alts: AltCandidate[];
   network: Network;
   ownership: Ownership;
+  wars: CharacterWars;
 }) {
   const { info, history, changes, totals, secHistory } = data;
   const now = Math.floor(Date.now() / 1000);
-  const flags = riskFlags(data, now);
+  const flags = riskFlags(data, wars, now);
+  const corpLabel = (id: number) => {
+    const h = history.find((x) => x.corporation_id === id);
+    return h?.corp_ticker ? `[${h.corp_ticker}]` : (h?.corp_name ?? `#${id}`);
+  };
+  const dodges = wars.dodging.events.map((e) => ({
+    t: e.left,
+    label:
+      e.kind === "sat-out"
+        ? `Left ${corpLabel(e.corporationId)} during a war, rejoined ${fmtDate(e.returned ?? e.warEnd)} after it ended`
+        : `Left ${corpLabel(e.corporationId)} ${fmtDuration(e.left - e.warStart)} after it went to war`,
+  }));
   const playerStints = history.filter((h) => !h.is_npc && h.end_date);
   const avgStay = playerStints.length
     ? playerStints.reduce((s, h) => s + ((h.end_date ?? now) - h.start_date), 0) / playerStints.length
@@ -347,7 +384,13 @@ function CharacterDetails({
         <DossierPanel value="timeline" label="Timeline">
           <Card>
             <CardContent>
-              <CharacterTimeline data={timeline} now={now} characterId={info.id} />
+              <CharacterTimeline
+                data={timeline}
+                now={now}
+                characterId={info.id}
+                wars={wars.spans}
+                dodges={dodges}
+              />
             </CardContent>
           </Card>
         </DossierPanel>

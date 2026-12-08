@@ -9,6 +9,7 @@ import { FlowSankey } from "@/components/charts/flow-sankey";
 import { MembershipChart } from "@/components/charts/membership-chart";
 import { CorpAltClusters } from "@/components/corp-alt-clusters";
 import { CorpEventsFeed } from "@/components/corp-events-feed";
+import { CorpWarsPanel, WarBadge, warTabLabel } from "@/components/corp-wars";
 import { DossierPanel, DossierTabs } from "@/components/dossier-tabs";
 import { EntityHeader } from "@/components/entity/entity-header";
 import { EntityLink } from "@/components/entity/entity-link";
@@ -41,6 +42,7 @@ import {
   getCorporationMembership,
   type MembershipData,
 } from "@/lib/data/membership";
+import { type CorpWars, getCorpWars } from "@/lib/data/wars";
 import { fmtDate, fmtDateTime, fmtDuration, fmtNum, fmtRelative } from "@/lib/format";
 import { plausibleId, resolveIdParam } from "@/lib/route-id";
 import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
@@ -93,7 +95,7 @@ async function CorporationView({ params }: { params: PageProps<"/corporation/[id
   const lists: MemberListKind[] = data.info.is_npc
     ? ["joined", "departed"]
     : ["current", "joined", "departed"];
-  const [initialRows, membershipAll, membershipYear, flowsYear, flowsAll, events, activity, recruits] =
+  const [initialRows, membershipAll, membershipYear, flowsYear, flowsAll, events, activity, recruits, wars] =
     await Promise.all([
       getCorporationMembers(id, lists[0], 1),
       getCorporationMembership(id, null),
@@ -103,13 +105,14 @@ async function CorporationView({ params }: { params: PageProps<"/corporation/[id
       getCorporationEvents(id),
       getActivity("corporation", id),
       getCorporationRecruits(id),
+      getCorpWars(id),
     ]);
   return (
     <CorporationDetails
       data={data}
       lists={lists}
       initialRows={initialRows}
-      insights={{ membershipAll, membershipYear, flowsYear, flowsAll, events, activity, recruits }}
+      insights={{ membershipAll, membershipYear, flowsYear, flowsAll, events, activity, recruits, wars }}
     />
   );
 }
@@ -122,6 +125,7 @@ interface Insights {
   events: CorpTimelineEvent[];
   activity: ActivityData;
   recruits: CorporationRecruits;
+  wars: CorpWars;
 }
 
 function CorporationDetails({
@@ -181,6 +185,7 @@ function CorporationDetails({
         badges={
           <>
             {info.is_npc ? <Badge variant="secondary">NPC corporation</Badge> : null}
+            <WarBadge wars={insights.wars} />
             {recruiting && <RecruitmentBadge recruitment={recruitment} />}
             {info.is_closed ? (
               <Badge variant="outline" className="bg-red-500/15 text-red-700 dark:text-red-300">
@@ -242,6 +247,7 @@ function CorporationDetails({
           <TabsTrigger value="activity">Activity</TabsTrigger>
           {!info.is_npc && <TabsTrigger value="alts">Alt clusters</TabsTrigger>}
           <TabsTrigger value="flows">Flows</TabsTrigger>
+          {!info.is_npc && <TabsTrigger value="wars">{warTabLabel(insights.wars)}</TabsTrigger>}
           <TabsTrigger value="timeline">Timeline ({insights.events.length})</TabsTrigger>
           <TabsTrigger value="changes">Changes ({changes.length})</TabsTrigger>
           <TabsTrigger value="about">About</TabsTrigger>
@@ -256,7 +262,16 @@ function CorporationDetails({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <MembershipChart all={insights.membershipAll} year={insights.membershipYear} />
+              <MembershipChart
+                all={insights.membershipAll}
+                year={insights.membershipYear}
+                wars={insights.wars.periods.map((p) => ({
+                  start: p.start,
+                  end: p.end,
+                  ongoing: p.ongoing,
+                  wars: p.warIds.length,
+                }))}
+              />
             </CardContent>
           </Card>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -316,6 +331,11 @@ function CorporationDetails({
             </CardContent>
           </Card>
         </DossierPanel>
+        {!info.is_npc && (
+          <DossierPanel value="wars" label="Wars">
+            <CorpWarsPanel wars={insights.wars} now={now} />
+          </DossierPanel>
+        )}
         <DossierPanel value="timeline" label="Timeline" className="grid gap-4 xl:grid-cols-5">
           <Card className="xl:col-span-3">
             <CardHeader>

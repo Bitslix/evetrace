@@ -68,6 +68,28 @@ export interface EsiIds {
   alliances?: { id: number; name: string }[];
 }
 
+/** One side of a war: a corporation or an alliance, with what it has destroyed so far. */
+export interface EsiWarSide {
+  corporation_id?: number;
+  alliance_id?: number;
+  isk_destroyed: number;
+  ships_killed: number;
+}
+
+/** GET /wars/{war_id}/ */
+export interface EsiWar {
+  id: number;
+  declared: string;
+  started?: string;
+  finished?: string;
+  retracted?: string;
+  mutual: boolean;
+  open_for_allies: boolean;
+  aggressor: EsiWarSide;
+  defender: EsiWarSide;
+  allies?: { corporation_id?: number; alliance_id?: number }[];
+}
+
 export interface EsiName {
   id: number;
   name: string;

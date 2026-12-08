@@ -9,6 +9,7 @@ import type {
   EsiKillmailRaw,
   EsiName,
   EsiStatus,
+  EsiWar,
 } from "./types";
 
 export interface EtagStore {
@@ -198,6 +199,21 @@ export class EsiClient {
   /** Killmails are immutable – no ETag needed. */
   killmail(id: number, hash: string) {
     return this.request<EsiKillmailRaw>("GET", `/killmails/${id}/${hash}/`, undefined, false);
+  }
+
+  /** Newest war ids first, 2000 per call; `maxWarId` pages back to older wars. */
+  warIds(maxWarId?: number) {
+    return this.request<number[]>(
+      "GET",
+      maxWarId ? `/wars/?max_war_id=${maxWarId}` : "/wars/",
+      undefined,
+      false,
+    );
+  }
+
+  /** One war. Finished wars never change, so the ETag is only worth keeping for running ones. */
+  war(id: number, useEtag = false) {
+    return this.request<EsiWar>("GET", `/wars/${id}/`, undefined, useEtag);
   }
 
   /** Exact-name lookup, up to 500 names per call; unknown names are simply missing. */

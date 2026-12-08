@@ -16,6 +16,7 @@ import { buildStats, buildToplists, discoverNewCharacters, snapshotDaily } from 
 import sdeImport from "./sde-import";
 import syncAllianceList from "./sync-alliance-list";
 import type { JobDefinition } from "./types";
+import { warSync } from "./war-sync";
 
 /** Every job type the worker knows. Order = claim order in the runner loop. */
 // biome-ignore lint/suspicious/noExplicitAny: heterogeneous payload types
@@ -42,6 +43,7 @@ export const jobs: JobDefinition<any>[] = [
   buildStats,
   detectCorpEvents,
   bazaarSync,
+  warSync,
   sdeImport,
   dbMaintenance,
 ];

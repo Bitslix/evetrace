@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { CharacterTimeline as TimelineData, TimelineSegment } from "@/lib/data/timeline";
+import type { CharacterWarSpan } from "@/lib/data/wars";
 import { fmtDate, fmtDuration } from "@/lib/format";
 import { zkillMonthUrl } from "@/lib/zkill";
 import { LegendItem, SERIES, Segmented } from "./chart-bits";
@@ -12,13 +13,15 @@ const LABEL_W = 92;
 const AXIS_H = 22;
 /** Narrowest a stint is drawn, so a change made today is still visible at the "All" zoom. */
 const MIN_SEG_W = 10;
-const LANES = { corp: 40, alliance: 34, events: 22, sec: 60, kills: 96 } as const;
+const LANES = { corp: 40, alliance: 34, wars: 18, events: 22, sec: 60, kills: 96 } as const;
+const WAR = "var(--destructive)";
 const GAP = 12;
 
 type Preset = "all" | "5y" | "1y" | "90d";
 type Hover =
   | { kind: "segment"; lane: "corp" | "alliance"; seg: TimelineSegment; x: number; y: number }
   | { kind: "event"; label: string; t: number; x: number; y: number }
+  | { kind: "war"; span: CharacterWarSpan; corp: string; x: number; y: number }
   | { kind: "kills"; t: number; kills: number; losses: number; x: number; y: number }
   | { kind: "sec"; t: number; value: number; x: number; y: number };
 
@@ -68,14 +71,25 @@ function ticks(t0: number, t1: number, maxTicks: number): { t: number; label: st
  * Swimlane timeline: corporations, alliances, rename/biomass events, security status and
  * killmail activity on one shared time axis. Drag to zoom, double-click to reset.
  */
+/** A point where the character left a corp as it went to war (or sat a war out). */
+export interface TimelineDodge {
+  t: number;
+  label: string;
+}
+
 export function CharacterTimeline({
   data,
   now,
   characterId,
+  wars = [],
+  dodges = [],
 }: {
   data: TimelineData;
   now: number;
   characterId: number;
+  /** War time of the character's corps, clipped to the stints. */
+  wars?: CharacterWarSpan[];
+  dodges?: TimelineDodge[];
 }) {
   const router = useRouter();
   const [ref, width] = useWidth();
@@ -99,12 +113,14 @@ export function CharacterTimeline({
   const tAt = (px: number) => t0 + ((px - LABEL_W) / plotW) * (t1 - t0);
 
   const showSec = data.sec.length > 0;
+  const showWars = wars.length > 0;
   const lanes = useMemo(() => {
     const list: { key: keyof typeof LANES; label: string }[] = [
       { key: "corp", label: "Corporation" },
       { key: "alliance", label: "Alliance" },
-      { key: "events", label: "Events" },
     ];
+    if (showWars) list.push({ key: "wars", label: "Wars" });
+    list.push({ key: "events", label: "Events" });
     if (showSec) list.push({ key: "sec", label: "Security" });
     list.push({ key: "kills", label: "Killmails" });
     let y = AXIS_H + 4;
@@ -113,7 +129,7 @@ export function CharacterTimeline({
       y += LANES[l.key] + GAP;
       return lane;
     });
-  }, [showSec]);
+  }, [showSec, showWars]);
   const height = (lanes.at(-1)?.y ?? 0) + (lanes.at(-1)?.h ?? 0) + 4;
   const lane = (k: keyof typeof LANES) => lanes.find((l) => l.key === k) as { y: number; h: number };
 
@@ -213,6 +229,14 @@ export function CharacterTimeline({
     .join(" ");
 
   const eventsLane = lane("events");
+  const corpName = (id: number) => {
+    const c = data.corps.find((x) => x.id === id);
+    return c ? `${c.name ?? `#${id}`}${c.ticker ? ` [${c.ticker}]` : ""}` : `#${id}`;
+  };
+  const events = [
+    ...data.events.map((e) => ({ ...e, war: false })),
+    ...dodges.map((d) => ({ t: d.t, kind: "war" as const, label: d.label, war: true })),
+  ];
 
   return (
     <div className="space-y-3">
@@ -230,6 +254,10 @@ export function CharacterTimeline({
         <LegendItem color={SERIES.in} label="Player corp" />
         <LegendItem color="color-mix(in oklab, var(--muted-foreground) 30%, transparent)" label="NPC corp" />
         <LegendItem color={SERIES.third} label="Alliance" />
+        {showWars && (
+          <LegendItem color="color-mix(in oklab, var(--destructive) 45%, transparent)" label="Corp at war" />
+        )}
+        {dodges.length > 0 && <LegendItem color={WAR} label="Left at war" />}
         {data.events.some((e) => e.kind === "bazaar") && (
           <LegendItem color="var(--sec-04)" label="Sale thread (indication)" />
         )}
@@ -308,7 +336,35 @@ export function CharacterTimeline({
             )}
             {segments(data.corps, "corp")}
             {segments(data.alliances, "alliance")}
-            {data.events.map((e) => (
+            {showWars &&
+              wars.map((w) => {
+                const wl = lane("wars");
+                const x0 = Math.max(LABEL_W, x(w.start));
+                const ww = Math.max(3, x(w.end) - x0);
+                return (
+                  <rect
+                    key={`war-${w.corporationId}-${w.start}`}
+                    x={x0}
+                    y={wl.y}
+                    width={ww}
+                    height={wl.h}
+                    rx={2}
+                    fill={WAR}
+                    fillOpacity={0.4}
+                    onPointerEnter={() =>
+                      setHover({
+                        kind: "war",
+                        span: w,
+                        corp: corpName(w.corporationId),
+                        x: x0 + ww / 2,
+                        y: wl.y,
+                      })
+                    }
+                    onPointerLeave={() => setHover(null)}
+                  />
+                );
+              })}
+            {events.map((e) => (
               <g
                 key={`${e.t}-${e.label}`}
                 onPointerEnter={() =>
@@ -328,11 +384,13 @@ export function CharacterTimeline({
                   cy={eventsLane.y + eventsLane.h / 2}
                   r={5}
                   fill={
-                    e.kind === "biomassed"
-                      ? SERIES.out
-                      : e.kind === "bazaar"
-                        ? "var(--sec-04)"
-                        : "var(--primary)"
+                    e.war
+                      ? WAR
+                      : e.kind === "biomassed"
+                        ? SERIES.out
+                        : e.kind === "bazaar"
+                          ? "var(--sec-04)"
+                          : "var(--primary)"
                   }
                   stroke="var(--card)"
                   strokeWidth={2}
@@ -478,6 +536,19 @@ function HoverCard({ hover, now, width }: { hover: Hover; now: number; width: nu
           {s.npc ? " · NPC corp" : ""}
         </div>
         <div className="text-muted-foreground">Click to open</div>
+      </>
+    );
+  } else if (hover.kind === "war") {
+    const w = hover.span;
+    body = (
+      <>
+        <div className="font-medium">{hover.corp} at war</div>
+        <div className="text-muted-foreground">
+          {fmtDate(w.start)} → {w.ongoing ? "now" : fmtDate(w.end)} · {fmtDuration(w.end - w.start)}
+        </div>
+        <div className="text-muted-foreground">
+          {w.wars === 1 ? "1 war" : `${w.wars} wars`} (own or alliance) while this character was a member
+        </div>
       </>
     );
   } else if (hover.kind === "event") {

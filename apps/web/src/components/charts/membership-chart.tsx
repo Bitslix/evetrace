@@ -9,6 +9,7 @@ import {
   BarChart,
   CartesianGrid,
   Line,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -20,6 +21,36 @@ import { axisProps, fmtBucket, fmtTick, LegendItem, SERIES, Segmented, TooltipBo
 
 type Range = "all" | "year";
 
+/** A stretch of war time (merged wars), unix seconds. */
+export interface WarBand {
+  start: number;
+  end: number;
+  ongoing: boolean;
+  wars: number;
+}
+
+/** War time is shaded behind both charts; a quiet red keeps it behind the data. */
+const WAR_FILL = "var(--destructive)";
+const WAR_OPACITY = 0.12;
+
+/** Map war periods onto the chart's buckets (the x axis is categorical). */
+function warBuckets(points: { t: number }[], wars: WarBand[]) {
+  const ts = points.map((p) => p.t);
+  const bucketOf = (t: number) => {
+    let hit = ts[0] ?? t;
+    for (const x of ts) if (x <= t) hit = x;
+    return hit;
+  };
+  const first = ts[0] ?? 0;
+  const bands = wars
+    .filter((w) => w.end >= first)
+    .map((w) => ({ ...w, x1: bucketOf(Math.max(w.start, first)), x2: bucketOf(w.end) }));
+  const atWar = new Map<number, number>();
+  for (const b of bands)
+    for (const t of ts) if (t >= b.x1 && t <= b.x2) atWar.set(t, (atWar.get(t) ?? 0) + b.wars);
+  return { bands, atWar };
+}
+
 /**
  * Members over time (reconstructed from histories) with the official daily count, and
  * joins (up) / leaves (down) per bucket underneath on its own axis.
@@ -30,12 +61,15 @@ export function MembershipChart({
   unit = "members",
   inLabel = "Joined",
   outLabel = "Left",
+  wars = [],
 }: {
   all: MembershipData;
   year: MembershipData;
   unit?: string;
   inLabel?: string;
   outLabel?: string;
+  /** War periods to shade (corporations). */
+  wars?: WarBand[];
 }) {
   const [range, setRange] = useState<Range>("year");
   const data = range === "all" ? all : year;
@@ -52,6 +86,23 @@ export function MembershipChart({
     official: official.get(p.t) ?? null,
   }));
   const hasOfficial = official.size >= 2;
+  const { bands, atWar } = warBuckets(rows, wars);
+  const warRow = (t: number) => {
+    const n = atWar.get(t);
+    return n ? [{ color: WAR_FILL, label: "At war", value: n === 1 ? "1 war" : `${n} wars` }] : [];
+  };
+  const shade = (key: string) =>
+    bands.map((b) => (
+      <ReferenceArea
+        key={`${key}${b.start}`}
+        x1={b.x1}
+        x2={b.x2}
+        fill={WAR_FILL}
+        fillOpacity={WAR_OPACITY}
+        stroke="none"
+        ifOverflow="hidden"
+      />
+    ));
 
   if (rows.length === 0)
     return (
@@ -71,6 +122,9 @@ export function MembershipChart({
         />
         <LegendItem color={SERIES.in} label={`Tracked ${unit}`} line />
         {hasOfficial && <LegendItem color={SERIES.third} label={`Official ${unit}`} line />}
+        {bands.length > 0 && (
+          <LegendItem color="color-mix(in oklab, var(--destructive) 35%, transparent)" label="At war" />
+        )}
       </div>
       <div className="h-56">
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 240 }}>
@@ -78,6 +132,7 @@ export function MembershipChart({
             <CartesianGrid vertical={false} stroke="var(--border)" />
             <XAxis dataKey="t" {...axisProps} tickFormatter={(t: number) => fmtTick(t, g)} minTickGap={40} />
             <YAxis {...axisProps} allowDecimals={false} width={48} />
+            {shade("a")}
             <Tooltip
               cursor={{ stroke: "var(--muted-foreground)", strokeWidth: 1 }}
               content={({ active, payload }) => {
@@ -99,6 +154,7 @@ export function MembershipChart({
                         : []),
                       { label: inLabel, value: `+${p.joined}` },
                       { label: outLabel, value: `−${p.left}` },
+                      ...warRow(p.t),
                     ]}
                   />
                 );
@@ -147,6 +203,7 @@ export function MembershipChart({
               width={48}
               tickFormatter={(v: number) => String(Math.abs(v))}
             />
+            {shade("b")}
             <ReferenceLine y={0} stroke="var(--border)" />
             <Tooltip
               cursor={{ fill: "var(--muted)", opacity: 0.6 }}
@@ -159,6 +216,7 @@ export function MembershipChart({
                     rows={[
                       { color: SERIES.in, label: inLabel, value: p.joined },
                       { color: SERIES.out, label: outLabel, value: p.left },
+                      ...warRow(p.t),
                     ]}
                   />
                 );

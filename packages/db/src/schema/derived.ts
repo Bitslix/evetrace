@@ -106,3 +106,43 @@ export const bazaarListings = sqliteTable(
   },
   (t) => [index("bazaar_character_idx").on(t.characterId, t.createdAt)],
 );
+
+/**
+ * Wars from ESI /wars/{id}/. A war is live from `started` (24 h after `declared`) until `finished`
+ * (null while it runs); a retracted war still runs until `finished`.
+ */
+export const wars = sqliteTable(
+  "wars",
+  {
+    id: integer("id").primaryKey(),
+    declared: ts("declared").notNull(),
+    started: ts("started"),
+    finished: ts("finished"),
+    retracted: ts("retracted"),
+    mutual: integer("mutual", { mode: "boolean" }).notNull().default(false),
+    openForAllies: integer("open_for_allies", { mode: "boolean" }).notNull().default(false),
+    aggressorIsk: real("aggressor_isk").notNull().default(0),
+    aggressorShips: integer("aggressor_ships").notNull().default(0),
+    defenderIsk: real("defender_isk").notNull().default(0),
+    defenderShips: integer("defender_ships").notNull().default(0),
+    fetchedAt: ts("fetched_at").notNull(),
+  },
+  (t) => [index("wars_finished_idx").on(t.finished)],
+);
+
+/** Who fights in a war: the aggressor, the defender and the defender's allies (corps or alliances). */
+export const warSides = sqliteTable(
+  "war_sides",
+  {
+    warId: integer("war_id").notNull(),
+    entityId: integer("entity_id").notNull(),
+    /** "corporation" or "alliance". */
+    entityType: text("entity_type").notNull(),
+    /** "aggressor", "defender" or "ally" (allies fight on the defender's side). */
+    side: text("side").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.warId, t.entityId] }),
+    index("war_sides_entity_idx").on(t.entityId, t.warId),
+  ],
+);

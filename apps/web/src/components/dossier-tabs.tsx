@@ -26,6 +26,9 @@ export function DossierTabs({
       const known =
         hash && document.querySelector(`[data-slot="tabs-trigger"][data-value="${CSS.escape(hash)}"]`);
       setValue(known ? hash : defaultValue);
+      // A plain #anchor link changes the hash behind Next's back, and its next refresh would drop
+      // it again; replaceState is patched by Next, so this hands the hash over to the router.
+      if (known) window.history.replaceState(window.history.state, "", window.location.href);
     };
     sync();
     window.addEventListener("hashchange", sync);

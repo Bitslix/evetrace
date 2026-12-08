@@ -42,13 +42,15 @@ pnpm dev                  # web (http://localhost:3000) + worker; der Worker mig
 
 Wichtige Variablen in `.env`:
 
-| Variable         | Zweck                                                                 |
-| ---------------- | --------------------------------------------------------------------- |
-| `USER_AGENT`     | Pflicht für ESI: App-Name + Kontakt                                   |
-| `DATABASE_URL`   | `file:./data/evetrace.db` (relativ zum Repo-Root) oder absoluter Pfad |
-| `SITE_URL`       | Basis-URL für OG-Bilder; Produktion `https://evetrace.app`            |
-| `SLOW_QUERY_MS`  | Optional: Web loggt SQL-Statements ab dieser Dauer                    |
-| `SQLITE_MMAP_MB` | Optional: Memory-Mapped I/O für SQLite in MB (Standard 1024, 0 = aus) |
+| Variable                                | Zweck                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| `USER_AGENT`                            | Pflicht für ESI: App-Name + Kontakt                                       |
+| `DATABASE_URL`                          | `file:./data/evetrace.db` (relativ zum Repo-Root) oder absoluter Pfad     |
+| `SITE_URL`                              | Basis-URL für OG-Bilder; Produktion `https://evetrace.app`                |
+| `SLOW_QUERY_MS`                         | Optional: Web loggt SQL-Statements ab dieser Dauer                        |
+| `SQLITE_MMAP_MB`                        | Optional: Memory-Mapped I/O für SQLite in MB (Standard 1024, 0 = aus)     |
+| `WAR_BACKFILL_MIN_ID`                   | Optional: älteste Kriegs-ID für den Backfill (Standard 600000 ≈ Mai 2018) |
+| `WAR_SYNC_BUDGET` / `WAR_SYNC_DELAY_MS` | Optional: Kriege pro Lauf (900) und Pause je Anfrage (400 ms)             |
 
 ## Start mit Docker
 
@@ -95,6 +97,7 @@ pnpm worker run sde-import '{"force":true}'
 | `build-toplists` / `build-stats`           | 2 h / 4 h           | `home.js`, `stats.js`                      | Toplisten + Statistik nach `kv_cache`                                          |
 | `detect-corp-events`                       | 6 h                 | –                                          | Massenbewegungen (≥ 5 Member in 3 Tagen von/zur selben Corp)                   |
 | `bazaar-sync`                              | 3 h                 | –                                          | Character Bazaar im offiziellen Forum: Verkaufsthreads → Char (nur Indiz)      |
+| `war-sync`                                 | 10 min              | –                                          | Kriege (Wardecs) aus ESI: neue, laufende, Backfill bis Mai 2018                |
 | `db-maintenance`                           | täglich             | –                                          | `PRAGMA optimize`, WAL-Checkpoint                                              |
 | `sde-import`                               | täglich             | –                                          | EVE-SDE von Fenris Creations (nur bei neuem Build)                             |
 | `discover-new-characters`                  | 15 s, nur Prod      | `populate_newbies.js`                      | Neue Char-IDs proben                                                           |

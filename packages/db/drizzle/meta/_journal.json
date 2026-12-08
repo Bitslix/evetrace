@@ -57,6 +57,13 @@
       "when": 1796704581255,
       "tag": "0007_bazaar_listings",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796709879351,
+      "tag": "0008_wars",
+      "breakpoints": true
     }
   ]
 }
