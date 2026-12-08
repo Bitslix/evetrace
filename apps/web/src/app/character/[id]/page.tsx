@@ -1,4 +1,4 @@
-import { corpHopper, hopperHint } from "@evetrace/analysis";
+import { corpHopper, HOPPER_LABEL, type HopperLevel, hopperHint } from "@evetrace/analysis";
 import { isNpcCorp } from "@evetrace/shared";
 import type { Metadata } from "next";
 import { io } from "next/cache";
@@ -111,6 +111,8 @@ interface Flag {
   tone: "danger" | "warn" | "info";
 }
 
+const HOPPER_TONE: Record<HopperLevel, Flag["tone"]> = { possible: "info", hopper: "warn", serial: "danger" };
+
 /** Heuristic risk flags – shown as badges in the header. */
 function riskFlags({ info, history }: CharacterPage, now: number): Flag[] {
   const flags: Flag[] = [];
@@ -143,7 +145,12 @@ function riskFlags({ info, history }: CharacterPage, now: number): Flag[] {
     })),
     now,
   );
-  if (hopper) flags.push({ label: "Corp hopper", hint: hopperHint(hopper), tone: "warn" });
+  if (hopper)
+    flags.push({
+      label: HOPPER_LABEL[hopper.level],
+      hint: hopperHint(hopper),
+      tone: HOPPER_TONE[hopper.level],
+    });
   const shortStays = history.filter(
     (h) => !h.is_npc && h.end_date && h.end_date - h.start_date < 7 * DAY,
   ).length;

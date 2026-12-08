@@ -1,4 +1,4 @@
-import { hopperHint } from "@evetrace/analysis";
+import { HOPPER_LABEL, type HopperLevel, hopperHint } from "@evetrace/analysis";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
@@ -129,6 +129,13 @@ async function Hero() {
   );
 }
 
+/** Same tones as the dossier header: neutral, amber, red. */
+const HOPPER_BADGE: Record<HopperLevel, string> = {
+  possible: "",
+  hopper: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  serial: "bg-red-500/15 text-red-700 dark:text-red-300",
+};
+
 function LatestMover({ m, d }: { m: BoardMove; d: BoardMover | null }) {
   const hopper = d?.hopper ?? null;
   return (
@@ -159,8 +166,8 @@ function LatestMover({ m, d }: { m: BoardMove; d: BoardMover | null }) {
             {m.character_name}
           </Link>
           {hopper && (
-            <Badge title={hopperHint(hopper)} className="bg-amber-500/15 text-amber-800 dark:text-amber-300">
-              Corp hopper
+            <Badge variant="outline" title={hopperHint(hopper)} className={HOPPER_BADGE[hopper.level]}>
+              {HOPPER_LABEL[hopper.level]}
             </Badge>
           )}
         </div>
