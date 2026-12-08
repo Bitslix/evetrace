@@ -123,20 +123,9 @@ export interface BoardMove {
   prev_corp_ticker: string | null;
 }
 
-/** A character just created: its first record, in a starter (NPC) corporation. */
-export interface NewPilot {
-  record_id: number;
-  character_id: number;
-  character_name: string | null;
-  start_date: number;
-  corporation_id: number;
-  corp_name: string | null;
-  corp_ticker: string | null;
-}
-
 /**
  * A new character's first record: no earlier stint, straight into an NPC corp. That is a character
- * being created, not a move, so the board leaves it out and lists it under "New pilots" instead.
+ * being created, not a move, so the board leaves it out.
  */
 const FIRST_STINT = (h: string) => `${h}.corporation_id <= ${NPC_CORP_MAX_ID} and not exists (
          select 1 from char_corp_history x
@@ -192,19 +181,6 @@ export async function getBoard() {
      where ch.name is not null
      order by h.start_date desc, h.record_id desc
      limit 24`,
-  );
-
-  const newPilots = all<NewPilot>(
-    `select h.record_id, h.character_id, ch.name character_name, h.start_date,
-            h.corporation_id, co.name corp_name, co.ticker corp_ticker
-     from (select * from char_corp_history h0
-           where is_deleted = 0 and start_date <= unixepoch() and ${FIRST_STINT("h0")}
-           order by start_date desc limit 20) h
-     join characters ch on ch.id = h.character_id
-     left join corporations co on co.id = h.corporation_id
-     where ch.name is not null
-     order by h.start_date desc, h.record_id desc
-     limit 10`,
   );
 
   // Corporations joining (or leaving) alliances, newest first. A new corp's first record has no
@@ -270,5 +246,5 @@ export async function getBoard() {
         }
       : null;
 
-  return { moves, newPilots, allianceMoves, figures, pick, mover };
+  return { moves, allianceMoves, figures, pick, mover };
 }

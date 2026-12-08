@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Update a Docker Compose install without dropping visitors:
+#   1. pull and build the new images while the old containers keep serving
+#   2. replace the worker (it applies migrations on start and serves no visitors)
+#   3. start a second web container next to the old one, wait until it answers and warm its
+#      prerendered pages, then retire the old one
+#
+# Step 3 needs the web container to be reached through a network name (a reverse proxy on a
+# shared Docker network), not a published host port: two containers cannot bind the same port.
+# With a published port the script falls back to a plain restart (a few seconds of downtime).
+#
+#   scripts/deploy.sh              # from the repository root on the server
+#   SKIP_PULL=1 scripts/deploy.sh  # deploy the checkout as it is
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Prerendered pages that are worth refreshing before visitors see them.
+WARM_PATHS=(/ /corp /alli /stats /about)
+
+log() { printf '%s [deploy] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+
+# Ask a web container for a path; exits 0 on a 2xx answer.
+fetch() {
+  docker exec "$1" node -e \
+    "fetch('http://127.0.0.1:3000$2').then(r=>r.text().then(()=>process.exit(r.ok?0:1))).catch(()=>process.exit(1))"
+}
+
+if [ -z "${SKIP_PULL:-}" ]; then
+  log "pulling"
+  git pull --ff-only
+fi
+
+log "building images (the running containers keep serving)"
+docker compose build
+
+log "replacing the worker"
+docker compose up -d --no-deps worker
+
+old=$(docker compose ps -q web)
+if [ -z "$old" ] || docker compose port web 3000 >/dev/null 2>&1; then
+  log "web: plain restart (no running container, or a published host port)"
+  docker compose up -d --no-deps web
+  exit 0
+fi
+
+log "starting a new web container next to the old one"
+docker compose up -d --no-deps --no-recreate --scale web=2 web
+new=$(docker compose ps -q web | grep -v -x -F "$old" | head -n1)
+[ -n "$new" ] || { log "no new web container appeared"; exit 1; }
+
+for i in $(seq 1 60); do
+  fetch "$new" /about && break
+  [ "$i" -eq 60 ] && { log "new web container did not answer; keeping the old one"; docker rm -f "$new" >/dev/null; exit 1; }
+  sleep 1
+done
+log "new web container is up"
+
+# Pages prerendered at build time carry an empty database's data. The first request after a
+# deploy serves that copy and refreshes it in the background, so make those first requests here.
+for _ in 1 2; do
+  for p in "${WARM_PATHS[@]}"; do fetch "$new" "$p" || true; done
+  sleep 2
+done
+log "pages warmed"
+
+log "retiring the old web container"
+docker stop -t 15 "$old" >/dev/null
+docker rm "$old" >/dev/null
+log "done"

@@ -158,8 +158,24 @@ docker compose exec -w /app worker pnpm worker run sde-import
 docker compose exec -w /app worker pnpm worker seed --corp 98127387   # optional
 ```
 
-To update, run `git pull` and then `docker compose up -d --build` again. Back up the volume (or stop the worker
-and copy `evetrace.db`) before larger upgrades.
+To update, run `scripts/deploy.sh`. It pulls, builds the new images while the old containers keep serving,
+replaces the worker, then starts the new web container next to the old one and retires the old one once the new
+one answers, so visitors are not dropped. That swap needs a reverse proxy that reaches the web container through
+a shared Docker network instead of a published port, for example a `docker-compose.override.yml` like this:
+
+```yaml
+services:
+  web:
+    ports: !reset []
+    networks:
+      default: {}
+      proxy: { aliases: [evetrace-web] } # the proxy forwards to http://evetrace-web:3000
+networks:
+  proxy: { external: true, name: my-proxy-network }
+```
+
+With a published port the script falls back to a plain restart (`docker compose up -d --build` does the same).
+Back up the volume (or stop the worker and copy `evetrace.db`) before larger upgrades.
 
 ### Run without Docker
 
