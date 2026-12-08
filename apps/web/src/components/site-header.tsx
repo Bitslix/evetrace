@@ -1,5 +1,6 @@
 import { ArrowUpRightIcon } from "lucide-react";
 import Link from "next/link";
+import { CornersToggle } from "@/components/corners-toggle";
 import { SearchCommand } from "@/components/search-command";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { REPO_URL } from "@/lib/repo";
@@ -43,6 +44,7 @@ export function SiteHeader() {
       <div className="ml-auto flex items-center gap-2">
         <SearchCommand />
         <ThemeToggle />
+        <CornersToggle />
       </div>
     </header>
   );

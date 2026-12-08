@@ -13,11 +13,26 @@ export const metadata: Metadata = pageMetadata({
   path: PAGE_COPY.alli.path,
 });
 
-const LISTS: { key: string; title: string; description: string; metric?: ToplistMetric }[] = [
+const DELTA_EMPTY =
+  "Gains and losses are measured from daily member counts. They show up once a week of counts has been recorded.";
+
+const LISTS: { key: string; title: string; description: string; metric?: ToplistMetric; empty?: string }[] = [
   { key: "biggest", title: "Biggest", description: "Most members" },
   { key: "most_corps", title: "Most corporations", description: "Number of member corps", metric: "corps" },
-  { key: "growing", title: "Growing", description: "Members gained in 7 days", metric: "delta" },
-  { key: "shrinking", title: "Shrinking", description: "Members lost in 7 days", metric: "delta" },
+  {
+    key: "growing",
+    title: "Growing",
+    description: "Members gained in 7 days",
+    metric: "delta",
+    empty: DELTA_EMPTY,
+  },
+  {
+    key: "shrinking",
+    title: "Shrinking",
+    description: "Members lost in 7 days",
+    metric: "delta",
+    empty: DELTA_EMPTY,
+  },
   { key: "pirate", title: "Pirates", description: "Low average sec status × size", metric: "sec" },
   { key: "carebear", title: "Carebears", description: "High average sec status × size", metric: "sec" },
   { key: "newest", title: "Newest", description: "Recently founded, with member corps" },
@@ -50,6 +65,7 @@ async function AlliLists() {
             title={l.title}
             description={l.description}
             metric={l.metric}
+            emptyHint={l.empty}
             rows={lists[`alli:${l.key}`]}
           />
         ))}

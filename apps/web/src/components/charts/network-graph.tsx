@@ -3,6 +3,7 @@
 import { portraitUrl } from "@evetrace/shared";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { EmptyState } from "@/components/empty-state";
 import type { Network, NetworkNode } from "@/lib/data/network";
 import { LegendItem, SERIES } from "./chart-bits";
 
@@ -120,9 +121,9 @@ export function NetworkGraph({ data }: { data: Network }) {
 
   if (data.nodes.length < 2)
     return (
-      <p className="py-16 text-center text-sm text-muted-foreground">
-        No connections yet – needs killmails or alt candidates.
-      </p>
+      <EmptyState title="No connections yet" className="py-16">
+        The network grows from shared killmails and alt candidates.
+      </EmptyState>
     );
 
   const maxCopilot = Math.max(1, ...data.edges.filter((e) => e.kind === "copilot").map((e) => e.weight));

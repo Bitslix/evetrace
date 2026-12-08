@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
 import "./globals.css";
+import { CORNERS_SCRIPT } from "@/components/corners-toggle";
 
 const jost = Jost({
   variable: "--font-jost",
@@ -44,6 +45,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" suppressHydrationWarning className={`${jost.variable} h-full antialiased`}>
+      <head>
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static script, applies the saved corner style before paint */}
+        <script dangerouslySetInnerHTML={{ __html: CORNERS_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col">
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
           <TooltipProvider>

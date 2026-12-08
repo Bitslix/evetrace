@@ -1,5 +1,5 @@
-import { HistoryIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { EntityLink } from "@/components/entity/entity-link";
 import { SecStatus } from "@/components/sec-status";
 import { TimeAgo } from "@/components/time-ago";
@@ -63,10 +63,9 @@ function Value({ field, raw, name }: { field: string; raw: string | null; name: 
 export function ChangeLog({ changes, empty }: { changes: ChangeEntry[]; empty?: ReactNode }) {
   if (changes.length === 0)
     return (
-      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
-        <HistoryIcon className="size-5" />
-        {empty ?? "No changes recorded yet. The worker logs every change it detects from now on."}
-      </div>
+      <EmptyState title="No changes recorded yet" className="rounded-lg border border-dashed py-12">
+        {empty ?? "The worker logs every change it detects from now on."}
+      </EmptyState>
     );
   return (
     <ol className="relative space-y-4 pl-8">

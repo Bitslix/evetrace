@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { EntityLink } from "@/components/entity/entity-link";
 import { StatCard } from "@/components/stat";
 import { TimeAgo } from "@/components/time-ago";
@@ -48,8 +49,11 @@ async function StatsView() {
   if (!s)
     return (
       <Card>
-        <CardContent className="py-12 text-center text-muted-foreground">
-          No statistics yet – run <code className="tabular-nums">pnpm worker run build-stats</code>.
+        <CardContent>
+          <EmptyState title="No statistics yet">
+            The worker builds them every four hours. On a fresh install, run{" "}
+            <code className="tabular-nums">pnpm worker run build-stats</code>.
+          </EmptyState>
         </CardContent>
       </Card>
     );

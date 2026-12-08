@@ -2,6 +2,7 @@
 
 import { LoaderCircleIcon } from "lucide-react";
 import { useState } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { EntityLink } from "@/components/entity/entity-link";
 import { SecStatus } from "@/components/sec-status";
 import { TimeAgo } from "@/components/time-ago";
@@ -121,8 +122,10 @@ export function MemberList({
           ))}
           {current.length === 0 && !loading && (
             <TableRow>
-              <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                No characters known for this list yet.
+              <TableCell colSpan={7} className="whitespace-normal">
+                <EmptyState title="No characters known for this list yet">
+                  Members are found through killmails, page visits and employment histories.
+                </EmptyState>
               </TableCell>
             </TableRow>
           )}

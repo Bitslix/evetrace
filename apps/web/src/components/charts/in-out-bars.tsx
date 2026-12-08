@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { EmptyState } from "@/components/empty-state";
 import { type ZkillEntity, zkillMonthUrlFromLabel } from "@/lib/zkill";
 import { axisProps, LegendItem, SERIES, TooltipBox } from "./chart-bits";
 
@@ -30,8 +31,7 @@ export function InOutBars({
   height?: number;
   zkill?: ZkillEntity;
 }) {
-  if (data.length === 0)
-    return <p className="py-10 text-center text-sm text-muted-foreground">No killmails recorded yet.</p>;
+  if (data.length === 0) return <EmptyState title="No killmails on record yet" />;
   const rows = data.map((d) => ({ ...d, outNeg: -d.out }));
   const open = (side: "kills" | "losses") =>
     zkill

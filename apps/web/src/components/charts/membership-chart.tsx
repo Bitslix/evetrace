@@ -16,6 +16,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { EmptyState } from "@/components/empty-state";
 import type { MembershipData } from "@/lib/data/membership";
 import { axisProps, fmtBucket, fmtTick, LegendItem, SERIES, Segmented, TooltipBox } from "./chart-bits";
 
@@ -106,7 +107,10 @@ export function MembershipChart({
 
   if (rows.length === 0)
     return (
-      <p className="py-10 text-center text-sm text-muted-foreground">No membership history known yet.</p>
+      <EmptyState title="No membership history yet">
+        It is rebuilt from the employment histories of known members, and the official count is recorded
+        daily.
+      </EmptyState>
     );
 
   return (

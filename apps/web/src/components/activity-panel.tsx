@@ -1,8 +1,8 @@
 import { typeIconUrl } from "@evetrace/shared";
-import { CrosshairIcon } from "lucide-react";
 import { Heatmap } from "@/components/charts/heatmap";
 import { InOutBars } from "@/components/charts/in-out-bars";
 import { RankedBars } from "@/components/charts/ranked-bars";
+import { EmptyState } from "@/components/empty-state";
 import { EntityLink } from "@/components/entity/entity-link";
 import { SecStatus } from "@/components/sec-status";
 import { Stat } from "@/components/stat";
@@ -35,10 +35,9 @@ export function ActivityPanel({
   const killmails = totals.kills + totals.losses;
   if (killmails === 0)
     return (
-      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed py-14 text-center text-sm text-muted-foreground">
-        <CrosshairIcon className="size-5" />
-        No killmails recorded yet. Activity builds up as the worker ingests the zKillboard feed.
-      </div>
+      <EmptyState title="No killmails on record yet" className="rounded-lg border border-dashed py-14">
+        Activity builds up as the worker reads the zKillboard feed.
+      </EmptyState>
     );
   return (
     <div className="space-y-4">

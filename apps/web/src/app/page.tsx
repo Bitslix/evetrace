@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { Suspense } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { EntityImage } from "@/components/entity/entity-image";
 import { DepartureBoard } from "@/components/home/departure-board";
 import { HeroSearch } from "@/components/home/hero-search";
@@ -61,67 +62,76 @@ async function Hero() {
 
   const facts = [
     {
-      label: status?.online ? "Pilots online on Tranquility" : "Tranquility status unknown",
+      // One line like the other labels, so all four figures sit at the same height.
+      label: status?.online ? "Pilots online" : status ? "Tranquility offline" : "Status unknown",
+      title: status?.online ? "Pilots online on Tranquility" : "Tranquility status unknown",
       value: status?.online ? fmtNum(status.players) : "–",
       color: "var(--sec-10)",
     },
-    { label: "Characters tracked", value: fmtNum(counts.chars), color: "var(--sec-08)" },
-    { label: "Corporations", value: fmtNum(counts.corps), color: "var(--sec-05)" },
-    { label: "Alliances", value: fmtNum(counts.allis), color: "var(--sec-03)" },
+    { label: "Characters tracked", title: undefined, value: fmtNum(counts.chars), color: "var(--sec-08)" },
+    { label: "Corporations", title: undefined, value: fmtNum(counts.corps), color: "var(--sec-05)" },
+    { label: "Alliances", title: undefined, value: fmtNum(counts.allis), color: "var(--sec-03)" },
   ];
 
   return (
     <section aria-labelledby="hero-title" className="flex flex-col gap-board">
-      <div className="grid gap-board lg:grid-cols-12">
+      {/* One grid, so the statement and the figures share a row (and a bottom edge), and the
+          photograph and the search share the next. The left rail spans both. On small screens the
+          order is: statement, photo, search, figures, latest mover. */}
+      <div className="grid gap-board lg:grid-cols-12 lg:grid-rows-[auto_1fr]">
         {/* left rail: the latest pilot to change corporation, with a first read on them */}
-        <div className="order-3 flex flex-col gap-board lg:order-1 lg:col-span-3">
+        <div className="order-5 flex flex-col gap-board lg:col-span-3 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           {pick && <LatestMover key={pick.record_id} m={pick} d={mover} />}
         </div>
 
-        {/* centre: the statement and the photograph */}
-        <div className="order-1 flex flex-col gap-board lg:order-2 lg:col-span-6">
-          <div className="rise rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)]" style={i(0)}>
-            <h1 id="hero-title" className="display text-[clamp(2.5rem,4.3cqi,7.5rem)]">
-              Who’s behind <br />
-              <span className="text-primary">that name?</span>
-            </h1>
-            <p className="mt-[clamp(1rem,1.6cqi,2rem)] max-w-[52ch] text-lg text-muted-foreground">
-              Employment records, timelines, killmail activity and possible alts for every capsuleer,
-              corporation and alliance in New Eden.
-            </p>
-          </div>
-          <Photo
-            typeId={34325}
-            alt="Sisters of EVE logistics station"
-            caption="Sisters of EVE station"
-            className="aspect-[16/9] lg:aspect-auto lg:min-h-[clamp(16rem,30cqi,40rem)] lg:flex-1"
-            priority
-            index={2}
-          />
+        {/* centre, top: the statement */}
+        <div
+          className="rise order-1 rounded-lg bg-card p-[clamp(1.25rem,2.2cqi,3rem)] lg:col-span-6 lg:col-start-4 lg:row-start-1"
+          style={i(0)}
+        >
+          <h1 id="hero-title" className="display text-[clamp(2.5rem,4.3cqi,7.5rem)]">
+            Who’s behind <br />
+            <span className="text-primary">that name?</span>
+          </h1>
+          <p className="mt-[clamp(1rem,1.6cqi,2rem)] max-w-[52ch] text-lg text-muted-foreground">
+            Employment records, timelines, killmail activity and possible alts for every capsuleer,
+            corporation and alliance in New Eden.
+          </p>
         </div>
 
-        {/* right rail: figures in New Eden's security colours, then the live search */}
-        <div className="order-2 flex flex-col gap-board lg:order-3 lg:col-span-3">
-          <div className="order-2 grid grid-cols-2 gap-board lg:order-1">
-            {facts.map((f, n) => (
-              <div
-                key={f.label}
-                className="rise flex min-h-[clamp(6.5rem,8cqi,11rem)] flex-col justify-end gap-2 rounded-lg p-[clamp(0.75rem,1cqi,1.25rem)] text-[#0b0d10]"
-                style={{ ...i(n + 1), backgroundColor: f.color }}
-              >
-                <div className="text-[clamp(1.5rem,2cqi,3rem)] leading-none font-medium tracking-tight">
-                  <LiveValue value={f.value} />
-                </div>
-                <div className="text-sm leading-snug font-medium">{f.label}</div>
+        {/* right, top: figures in New Eden's security colours, two equal rows */}
+        <div className="order-4 grid grid-cols-2 gap-board lg:col-span-3 lg:col-start-10 lg:row-start-1 lg:grid-rows-2">
+          {facts.map((f, n) => (
+            <div
+              key={f.label}
+              title={f.title}
+              className="rise flex min-h-[clamp(6.5rem,8cqi,11rem)] flex-col justify-end gap-2 rounded-lg p-[clamp(0.75rem,1cqi,1.25rem)] text-[#0b0d10]"
+              style={{ ...i(n + 1), backgroundColor: f.color }}
+            >
+              <div className="text-[clamp(1.5rem,2cqi,3rem)] leading-none font-medium tracking-tight">
+                <LiveValue value={f.value} />
               </div>
-            ))}
-          </div>
-          <div
-            className="rise order-1 flex-1 rounded-lg bg-primary p-[clamp(1rem,1.4cqi,2rem)] text-primary-foreground lg:order-2"
-            style={i(5)}
-          >
-            <HeroSearch />
-          </div>
+              <div className="truncate text-sm leading-snug font-medium">{f.label}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* centre, bottom: the photograph */}
+        <Photo
+          typeId={34325}
+          alt="Sisters of EVE logistics station"
+          caption="Sisters of EVE station"
+          className="order-2 aspect-[16/9] lg:col-span-6 lg:col-start-4 lg:row-start-2 lg:aspect-auto lg:min-h-[clamp(16rem,30cqi,40rem)]"
+          priority
+          index={2}
+        />
+
+        {/* right, bottom: the live search */}
+        <div
+          className="rise order-3 rounded-lg bg-primary p-[clamp(1rem,1.4cqi,2rem)] text-primary-foreground lg:col-span-3 lg:col-start-10 lg:row-start-2"
+          style={i(5)}
+        >
+          <HeroSearch />
         </div>
       </div>
       <MoveTicker moves={moves} allianceMoves={allianceMoves} />
@@ -441,9 +451,15 @@ async function Rankings() {
                 </TabsTrigger>
               ))}
             </TabsList>
-            <div>
+            {/* Fills the row down to the photo's height, so short or empty lists do not leave a gap. */}
+            <div className="flex flex-1 flex-col">
               {LISTS.map((l) => (
-                <TabsContent key={l.key} value={l.key} forceMount className="data-[state=inactive]:hidden">
+                <TabsContent
+                  key={l.key}
+                  value={l.key}
+                  forceMount
+                  className="flex flex-col data-[state=inactive]:hidden"
+                >
                   <RankList hint={l.hint} metric={l.metric} rows={lists[l.key]} />
                 </TabsContent>
               ))}
@@ -475,10 +491,14 @@ function RankList({
   rows: ToplistRow[] | undefined;
 }) {
   return (
-    <div className="overflow-hidden rounded-lg bg-card">
+    <div className="flex flex-1 flex-col overflow-hidden rounded-lg bg-card">
       <h3 className="px-4 pt-4 pb-3 text-xl font-medium">{hint}</h3>
       {!rows || rows.length === 0 ? (
-        <p className="px-4 pb-6 text-muted-foreground">Not enough data yet.</p>
+        <EmptyState size="lg" className="flex-1 pb-16">
+          {metric === "delta"
+            ? "Gains and losses are measured from daily member counts. They show up once a week of counts has been recorded."
+            : "The worker rebuilds these rankings every two hours as it collects data."}
+        </EmptyState>
       ) : (
         <ol>
           {rows.map((r, n) => (

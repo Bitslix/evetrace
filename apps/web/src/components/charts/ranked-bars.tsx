@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { EmptyState } from "@/components/empty-state";
 
 /** Ranked horizontal bars with direct labels (values are always visible – no hover needed). */
 export function RankedBars({
@@ -10,7 +11,7 @@ export function RankedBars({
   color?: string;
   empty?: string;
 }) {
-  if (rows.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>;
+  if (rows.length === 0) return <EmptyState size="sm">{empty}</EmptyState>;
   const max = Math.max(...rows.map((r) => r.value), 1);
   return (
     <ul className="space-y-2">

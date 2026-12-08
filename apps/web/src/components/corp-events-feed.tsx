@@ -7,6 +7,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { EntityLink } from "@/components/entity/entity-link";
 import { TimeAgo } from "@/components/time-ago";
 import type { CorpTimelineEvent } from "@/lib/data/membership";
@@ -99,7 +100,11 @@ function describe(e: CorpTimelineEvent): { icon: ReactNode; tone: string; body: 
 /** Vertical event feed for corporation timelines (alliances, mass moves, leadership, renames). */
 export function CorpEventsFeed({ events }: { events: CorpTimelineEvent[] }) {
   if (events.length === 0)
-    return <p className="py-10 text-center text-sm text-muted-foreground">No events recorded yet.</p>;
+    return (
+      <EmptyState title="No events recorded yet">
+        Alliance moves, leadership changes, renames and mass movements appear here as they are detected.
+      </EmptyState>
+    );
   return (
     <ol className="relative space-y-4 pl-8">
       {events.map((e) => {

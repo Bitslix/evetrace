@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import { EntityLink } from "@/components/entity/entity-link";
 import { SecStatus } from "@/components/sec-status";
 import { Delta } from "@/components/stat";
@@ -14,12 +15,15 @@ export function Toplist({
   kind,
   rows,
   metric = "members",
+  emptyHint,
 }: {
   title: string;
   description?: string;
   kind: "corporation" | "alliance";
   rows: ToplistRow[] | undefined;
   metric?: ToplistMetric;
+  /** Why the list can be empty; defaults to the two-hour rebuild. */
+  emptyHint?: string;
 }) {
   return (
     <Card className="gap-3">
@@ -29,7 +33,9 @@ export function Toplist({
       </CardHeader>
       <CardContent>
         {!rows || rows.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">Not enough data yet.</p>
+          <EmptyState size="sm">
+            {emptyHint ?? "The worker rebuilds these rankings every two hours as it collects data."}
+          </EmptyState>
         ) : (
           <ol className="space-y-1.5">
             {rows.map((r, i) => (

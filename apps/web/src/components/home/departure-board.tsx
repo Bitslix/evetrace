@@ -3,6 +3,7 @@
 import { ArrowRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { EntityImage } from "@/components/entity/entity-image";
 import { Fresh } from "@/components/home/live";
 import type { BoardMove } from "@/lib/data/dashboard";
@@ -25,7 +26,11 @@ export function DepartureBoard({ moves }: { moves: BoardMove[] }) {
   const newest = moves[0]?.record_id ?? null;
   const open = choice === undefined ? newest : choice;
   if (moves.length === 0) {
-    return <p className="rounded-lg bg-card p-6 text-muted-foreground">No corporation moves recorded yet.</p>;
+    return (
+      <EmptyState title="No corporation moves yet" className="rounded-lg bg-card">
+        Joins show up here as soon as the worker notices them.
+      </EmptyState>
+    );
   }
   return (
     <div data-ui="departure-board" className="overflow-hidden rounded-lg bg-card">
