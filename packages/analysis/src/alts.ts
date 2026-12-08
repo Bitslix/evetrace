@@ -274,7 +274,23 @@ function numbering(parts: string[]): { stem: string; num: number | null; width: 
   return { stem: `${m[1]}#${m[3]}`, num: Number(m[2]), width: (m[2] as string).length };
 }
 
-export type NameMatch = "spelling" | "series" | "suffix" | "swapped" | "typo" | "short" | "single" | "part";
+export type NameMatch =
+  | "lookalike"
+  | "spelling"
+  | "series"
+  | "suffix"
+  | "swapped"
+  | "typo"
+  | "short"
+  | "single"
+  | "part";
+
+/**
+ * Capital I and small l look the same in the game's font, so "SixShooter IllIlIllIl" and
+ * "SixShooter llllIlIIlI" read as one name: a player rolls a set of characters that way because a
+ * name cannot be taken twice. Lower case with every I/l as one letter.
+ */
+const glyphs = (name: string) => name.normalize("NFKC").trim().replace(/I/g, "l").toLowerCase();
 
 export interface NameSimilarity {
   /** 0..1, how much the two names point at one player. */
@@ -302,6 +318,10 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
   if (!ca || !cb || a.trim().toLowerCase() === b.trim().toLowerCase()) return none;
   const found: NameSimilarity[] = [];
   const add = (value: number, kind: NameMatch, reason: string) => found.push({ value, kind, reason });
+
+  // The same name in look-alike letters: only I and l swapped, nothing else.
+  if (glyphs(a) === glyphs(b) && ca.length >= 3)
+    add(0.9, "lookalike", `the same name in look-alike letters I / l (“${a}” / “${b}”)`);
 
   // Same letters, different spacing, case or punctuation: "Py Te" / "PyTe" / "py-te".
   if (ca === cb && ca.length >= 3)
@@ -409,6 +429,7 @@ const fmtGap = (days: number) =>
 
 /** How a name match reads at the start of a sentence. */
 const NAME_KIND: Record<NameMatch, string> = {
+  lookalike: "The same name in look-alike letters",
   series: "Numbered names",
   suffix: "The same name with an addition",
   spelling: "The same name written differently",

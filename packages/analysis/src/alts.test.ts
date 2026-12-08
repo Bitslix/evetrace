@@ -227,6 +227,34 @@ describe("name similarity", () => {
     expect(sim("JQoin Gengod", "Sallaria Gengod", common)).toMatchObject({ kind: "part", value: 0.4 });
   });
 
+  it("treats names that differ only in I / l as the same name", () => {
+    expect(sim("SixShooter IllIlIllIl", "SixShooter llllIlIIlI")).toMatchObject({
+      kind: "lookalike",
+      value: 0.9,
+    });
+    expect(sim("IIIlIllIlI", "lIlllIIIlI").kind).toBe("lookalike");
+    // Another letter changed as well: not a look-alike.
+    expect(sim("SixShooter IllIlIllIl", "SixShooter IllIlIllIx").kind).not.toBe("lookalike");
+  });
+
+  it("a look-alike set created minutes apart in one corp is one batch", () => {
+    // SixShooter case from production: four characters rolled within 25 minutes, moving together.
+    const r = scoreAlt({
+      ...base,
+      nameA: "SixShooter IllIlIllIl",
+      nameB: "SixShooter llllIlIIlI",
+      birthdayDeltaDays: 21 / 1440,
+      career: { bothDays: 29, togetherDays: 27 },
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.label).toBe("One batch of characters");
+    // Name and creation alone already make it strong; corp moves and shared kills add the rest.
+    expect(altLevel(r.score)).toBe("strong");
+    // The name alone still lists nobody.
+    expect(
+      scoreAlt({ ...base, nameA: "SixShooter IllIlIllIl", nameB: "SixShooter llllIlIIlI" }).score,
+    ).toBeLessThan(ALT_MIN_SCORE);
+  });
+
   it("short names one letter apart are a weak hint, a letter series", () => {
     expect(sim("Py Te", "Py Ta")).toMatchObject({ kind: "short", value: 0.5 });
     expect(sim("Py Te", "Py To")).toMatchObject({ kind: "short", value: 0.5 });
