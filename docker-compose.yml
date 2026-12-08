@@ -1,7 +1,8 @@
 # Web + worker sharing one SQLite database on a named volume.
-#   cp .env.example .env   # set USER_AGENT (ESI requires a contact) and SITE_URL=https://evetrace.app
+#   cp .env.example .env   # set USER_AGENT (with a contact) and SITE_URL (your public address)
 #   docker compose up -d --build
-#   docker compose exec -w /app worker pnpm worker seed --corp 98819796   # optional: fill quickly
+#   docker compose exec -w /app worker pnpm worker run sde-import        # once: ship and map data
+#   docker compose exec -w /app worker pnpm worker seed --corp 98127387  # optional: fill quickly
 services:
   worker:
     build: { context: ., target: worker }

@@ -1,151 +1,434 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" alt="EvETrace logo" width="96" height="96" />
+
 # EvETrace
 
-Hintergrundprüfung von EVE-Online-Chars, Corps und Allianzen für Recruiter und Intel –
-Historien, Timelines, Killmail-Aktivität, Netzwerk und Alt-Erkennung.
+**Who's behind that name?**<br />
+Background checks for EVE Online: employment histories, timelines, killmail activity,
+networks and possible alts for every capsuleer, corporation and alliance in New Eden.
 
-## Funktionen
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06b6d4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
+[![SQLite](https://img.shields.io/badge/SQLite-WAL-003b57?logo=sqlite&logoColor=white)](https://sqlite.org)
+<br />
+[![Node.js](https://img.shields.io/badge/Node.js-22_LTS-5fa04e?logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![pnpm](https://img.shields.io/badge/pnpm-10-f69220?logo=pnpm&logoColor=white)](https://pnpm.io)
+[![Docker](https://img.shields.io/badge/Docker-compose-2496ed?logo=docker&logoColor=white)](#run-with-docker)
+[![EVE Online](https://img.shields.io/badge/EVE_Online-fan_project-f04800)](https://www.eveonline.com)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-- **Charakter:** Zeitstrahl (Corps → Allianzen → Ereignisse → Sec-Status → Killmail-Dichte, Zoom per Ziehen),
-  Corp-Historie mit Kurzaufenthalten, Risiko-Badges, Aktivitäts-Heatmap (UTC) mit geschätzter Zeitzone,
-  **mögliche Alts** mit erklärter Punktzahl, **Netzwerk** (Mitflieger, Gegner, Alt-Kandidaten), Änderungsprotokoll.
-- **Corporation:** Member-Verlauf (rekonstruiert + offizielle Zählung), Member-Listen, **Flüsse** (Sankey: woher/wohin),
-  Timeline mit erkannten Massenbewegungen, Aktivität, **Alt-Cluster** unter den aktuellen Membern.
-- **Allianz:** Member-Corps, Beitritte/Austritte, Aktivität, Änderungen.
-- **`/compare?ids=a,b,c,d`:** bis zu vier Chars nebeneinander – Signale je Paar, Corp-Historien auf einer Zeitachse,
-  aktive Stunden, gemeinsame Corps und Killmails.
-- Toplisten (`/corp`, `/alli`), Statistik (`/stats`), ⌘K-/`/`-Suche, Open-Graph-Vorschaubilder.
+[Live site](https://evetrace.app) · [Features](#features) · [Self-hosting](#self-hosting) · [How the worker runs](#how-the-worker-runs) · [Development](#development)
 
-> Die Alt-Erkennung arbeitet nur mit öffentlichen Daten und liefert **Indizien, keine Beweise**.
-> Jeder Treffer zeigt, welche Signale wie viele Punkte beigetragen haben.
+<br />
 
-## Aufbau
+<img src="docs/images/home.png" alt="EvETrace start page" width="100%" />
 
-| Pfad                | Inhalt                                                                                       |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| `apps/web`          | Next.js 16 (App Router, Cache Components), Tailwind v4, shadcn/ui, recharts                  |
-| `apps/worker`       | Eigenständiger Worker: SQLite-Job-Queue, Scheduler (croner), ESI-/zKill-Ingestion, CLI       |
-| `packages/db`       | Drizzle-Schema + Migrationen, better-sqlite3 (WAL)                                           |
-| `packages/esi`      | ESI-Client (Error-/Rate-Limit, 420/429, ETag)                                                |
-| `packages/analysis` | Reine Analysefunktionen: History, Zeitzone, Massenbewegungen, Membership-Serien, Alt-Scoring |
-| `packages/shared`   | Konstanten, ID-Bereiche, Bild-URLs                                                           |
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/character.png" alt="Character dossier with timeline" /></td>
+    <td width="50%"><img src="docs/images/corporation.png" alt="Corporation dossier with membership chart" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Character dossier: corporations, alliances, wars and kills on one timeline</sub></td>
+    <td align="center"><sub>Corporation dossier: members over time, joins and departures</sub></td>
+  </tr>
+</table>
 
-Der Worker ist der einzige Prozess, der regelmäßig schreibt. Die Web-App liest und legt höchstens Jobs an
-(„unbekannte ID nachladen“). Beide teilen sich eine SQLite-Datei im WAL-Modus.
+</div>
 
-## Start (Entwicklung)
+---
+
+## What it's for
+
+EvETrace is a tracing tool. Put in a name and see where that pilot, corporation or alliance has been,
+who they keep company with, and what their history says about them.
+
+- **Tracing** – before you hand someone roles, hangar access or a seat in fleet, follow their full trail of
+  corporations, alliances, names and security status.
+- **Recruiters** – vet an applicant in minutes: do they hop corps every few weeks, leave when a war starts,
+  arrive straight from a hostile group, or bring alts that always move together?
+- **Recon & intel** – size up a corporation or alliance: when they are online, who they fly with, where members
+  come from and go to, which wars they fight, and whether they are bleeding pilots.
+
+It is inspired by Squizz Caphinator's [EVE Who](https://evewho.com) and keeps its paths: swap the domain in an
+old EVE Who link (`/character/…`, `/pilot/…`, `/corporation/…`) and it lands on the same page.
+
+## Features
+
+- **Characters** – zoomable timeline (corporations → alliances → wars → events → security status → killmail
+  density), corporation history with short stays marked, risk badges (corp hopper, war dodger, character sale),
+  activity heatmap in EVE time with a time zone estimate, **possible alts** with an explained score,
+  **network** (who they fly with and shoot at), change log.
+- **Corporations** – membership over time (reconstructed and official), member lists, **flows** (Sankey: where
+  members came from and went to), detected mass movements, wars, **recruitment** (description, forum adverts and
+  actual joins), alt clusters among current members, activity.
+- **Alliances** – member corporations, joins and departures, activity, changes.
+- **Compare** (`/compare?ids=a,b,c,d`) – up to four characters on one time axis with pair signals, shared
+  corporations, shared killmails and active hours.
+- Rankings (`/corp`, `/alli`), statistics (`/stats`), ⌘K / `/` search, Open Graph preview images,
+  EVE Who–compatible URLs and API.
+
+> [!NOTE]
+> Alt detection only uses public data and gives **hints, not proof**. Every match shows which signals
+> contributed how many points.
+
+### Data sources
+
+| Source                                                                           | Used for                                                           |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [ESI](https://esi.evetech.net/ui/) (EVE Swagger Interface)                       | Characters, corporations, alliances, histories, affiliations, wars |
+| [zKillboard](https://zkillboard.com) (R2Z2 feed and API)                         | Killmails, activity, co-pilots, discovering characters             |
+| [EVE Online forums](https://forums.eveonline.com)                                | Character Bazaar sale threads, recruitment adverts                 |
+| [SDE](https://developers.eveonline.com) (Static Data Export)                     | Ship types, groups, systems, regions                               |
+| [EVE image server](https://developers.eveonline.com/docs/services/image-server/) | Portraits, logos and ship renders (loaded by the browser)          |
+
+Every external service is throttled so the worker never gets rate-limited or banned
+(see [Rate limits](#rate-limits)).
+
+## Architecture
+
+A pnpm + Turborepo monorepo in TypeScript:
+
+| Path                | Contents                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------ |
+| `apps/web`          | Next.js 16 (App Router, Cache Components), Tailwind CSS v4, shadcn/ui, Recharts                  |
+| `apps/worker`       | Standalone worker: SQLite job queue, scheduler (croner), ESI / zKillboard / forum ingestion, CLI |
+| `packages/db`       | Drizzle schema and migrations, better-sqlite3 (WAL)                                              |
+| `packages/esi`      | ESI client (error and rate limits, 420/429, ETag, per-group pauses)                              |
+| `packages/analysis` | Pure analysis functions: histories, time zones, mass movements, wars, recruitment, alt scoring   |
+| `packages/shared`   | Constants, ID ranges, image URLs                                                                 |
+
+The **worker is the only process that writes** to the database. The web app reads and, at most, enqueues
+jobs ("refresh this corporation", "load this unknown id"). Both share one SQLite file in WAL mode, so there is
+no Redis, no message broker and no database server to run.
+
+## Self-hosting
+
+### Requirements
+
+- **Docker** with Compose, _or_ **Node.js 22+** and **pnpm 10** (`corepack enable`)
+- Disk space for the database: it starts small and grows steadily with the killmail feed, so leave a few GB free
+  and keep an eye on it
+- A contact for the `User-Agent` (an e-mail address or your EVE character name): ESI and zKillboard ask for one
+
+### Configuration
+
+Copy the example file and edit it:
+
+```bash
+cp .env.example .env
+```
+
+| Variable                 | Required | Default                   | Purpose                                                              |
+| ------------------------ | :------: | ------------------------- | -------------------------------------------------------------------- |
+| `USER_AGENT`             |   yes    | –                         | Sent to ESI, zKillboard and the forums: app name, site and a contact |
+| `SITE_URL`               |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images      |
+| `DATABASE_URL`           |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute             |
+| `NODE_ENV`               |          | `development`             | `production` also turns on discovery of newly created characters     |
+| `WORKER_CONCURRENCY`     |          | `8`                       | Jobs running at the same time                                        |
+| `WORKER_RESERVED_SLOTS`  |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits     |
+| `ESI_MAX_INFLIGHT`       |          | `20`                      | ESI requests in flight across all jobs                               |
+| `ESI_BASE_URL`           |          | `https://esi.evetech.net` | ESI endpoint                                                         |
+| `ESI_COMPATIBILITY_DATE` |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                            |
+| `WAR_BACKFILL_MIN_ID`    |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                               |
+| `WAR_SYNC_BUDGET`        |          | `900`                     | Wars fetched per `war-sync` run                                      |
+| `WAR_SYNC_DELAY_MS`      |          | `400`                     | Pause between war requests                                           |
+| `SQLITE_MMAP_MB`         |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                       |
+| `SLOW_QUERY_MS`          |          | –                         | The web app logs SQL statements slower than this                     |
+| `WEB_PORT`               |          | `3000`                    | Docker Compose only: host port of the web container                  |
+
+### Run with Docker
+
+```bash
+cp .env.example .env               # set USER_AGENT and SITE_URL
+docker compose up -d --build
+```
+
+This builds two containers from one `Dockerfile` (targets `web` and `worker`). They share the named volume
+`evetrace-data`, where the database lives at `/data/evetrace.db`. The worker applies pending migrations when it
+starts; the web app runs as a Next.js standalone server on port 3000 (`WEB_PORT` changes the host port).
+
+Load the static data once instead of waiting for the daily run, and optionally seed a first corporation:
+
+```bash
+docker compose exec -w /app worker pnpm worker run sde-import
+docker compose exec -w /app worker pnpm worker seed --corp 98127387   # optional
+```
+
+To update, run `git pull` and then `docker compose up -d --build` again. Back up the volume (or stop the worker
+and copy `evetrace.db`) before larger upgrades.
+
+### Run without Docker
 
 ```bash
 pnpm install
-cp .env.example .env      # USER_AGENT mit Kontakt setzen (ESI-Pflicht)
-pnpm dev                  # web (http://localhost:3000) + worker; der Worker migriert beim Start
+cp .env.example .env               # set USER_AGENT, SITE_URL and NODE_ENV=production
+pnpm --filter @evetrace/web build
+pnpm worker run sde-import         # once: ship and map data
+
+# two long-running processes, e.g. as systemd services or with pm2:
+pnpm --filter @evetrace/worker start
+pnpm --filter @evetrace/web start  # http://localhost:3000
 ```
 
-Wichtige Variablen in `.env`:
+### Behind a reverse proxy
 
-| Variable                                | Zweck                                                                     |
-| --------------------------------------- | ------------------------------------------------------------------------- |
-| `USER_AGENT`                            | Pflicht für ESI: App-Name + Kontakt                                       |
-| `DATABASE_URL`                          | `file:./data/evetrace.db` (relativ zum Repo-Root) oder absoluter Pfad     |
-| `SITE_URL`                              | Basis-URL für OG-Bilder; Produktion `https://evetrace.app`                |
-| `SLOW_QUERY_MS`                         | Optional: Web loggt SQL-Statements ab dieser Dauer                        |
-| `SQLITE_MMAP_MB`                        | Optional: Memory-Mapped I/O für SQLite in MB (Standard 1024, 0 = aus)     |
-| `WAR_BACKFILL_MIN_ID`                   | Optional: älteste Kriegs-ID für den Backfill (Standard 600000 ≈ Mai 2018) |
-| `WAR_SYNC_BUDGET` / `WAR_SYNC_DELAY_MS` | Optional: Kriege pro Lauf (900) und Pause je Anfrage (400 ms)             |
-| `WORKER_CONCURRENCY`                    | Optional: Jobs gleichzeitig (Standard 8)                                  |
-| `WORKER_RESERVED_SLOTS`                 | Optional: davon nur für Seitenaufrufe freigehalten (Standard 2)           |
-| `ESI_MAX_INFLIGHT`                      | Optional: ESI-Anfragen gleichzeitig, über alle Jobs (Standard 20)         |
+Put any reverse proxy with TLS in front of port 3000, for example [Caddy](https://caddyserver.com):
 
-Externe Dienste werden gedrosselt, damit der Worker nirgends gesperrt wird: ESI über die
-Rate-Limit- und Error-Limit-Header plus `ESI_MAX_INFLIGHT`, zKillboard R2Z2 mit 10 Anfragen/s
-(Limit 15/s, sonst 1 h Sperre), die zKillboard-API mit 1 Anfrage pro 1,1 s und das Forum mit
-1 Seite pro 1,5 s. Bei 429/420/503 (`Retry-After`) oder einer 403-Sperre von zKillboard fragt
-der Worker den Dienst bis zum Ende der Pause nicht mehr an und legt die betroffenen Jobs zurück.
-
-## Start mit Docker
-
-```bash
-cp .env.example .env      # USER_AGENT und SITE_URL setzen
-docker compose up -d --build
-docker compose exec -w /app worker pnpm worker seed --corp 98819796   # optional
+```caddyfile
+evetrace.example.com {
+	reverse_proxy localhost:3000
+}
 ```
 
-Zwei Container aus einem `Dockerfile` (Targets `web` und `worker`), die Datenbank liegt im Volume `evetrace-data`
-unter `/data/evetrace.db`. Die Web-App läuft als Next.js-Standalone-Server auf Port 3000 (`WEB_PORT` überschreibt ihn).
+Set `SITE_URL` to the public address. If you serve several domains, `redirects()` in
+[`apps/web/next.config.ts`](apps/web/next.config.ts) shows how to send alias hosts to the canonical one with a
+permanent redirect; put your own hosts there.
 
-### Domains
+### How the database fills up
 
-Kanonisch ist **https://evetrace.app**. `evetrace.space`, `www.evetrace.space` und `www.evetrace.app` leitet die
-Web-App selbst mit 308 dorthin um (`redirects()` in `apps/web/next.config.ts`); dafür müssen nur alle vier Hosts
-per DNS auf denselben Server zeigen und der Reverse-Proxy sie an den Web-Container durchreichen. `.app` ist
-HSTS-preloaded: Browser öffnen die Domain nur über HTTPS, ein TLS-Zertifikat (z. B. Let's Encrypt über Caddy) ist
-also Pflicht.
+ESI has no public member lists, so EvETrace learns about characters as it goes:
 
-## Dev-Daten (Seed)
-
-ESI hat keine öffentlichen Mitgliederlisten – der Seed findet Mitglieder über die Killmails der Entity (zKillboard-API):
+- **Killmail feed** – every killmail from zKillboard's R2Z2 feed adds its participants, their corporations and
+  alliances. This is the main source and starts right away.
+- **Page visits** – opening a character, corporation or alliance that is unknown or stale queues a refresh; the
+  page shows the queue position and fills in once the worker is done.
+- **Sweeps** – known entities are re-checked on a schedule (affiliations every hour to every week, depending on
+  how active a character is).
+- **Discovery** – in production, newly created characters are found by probing ids above the highest known one.
+- **Seed** – fill a slice of the universe on purpose; members are found through the entity's killmails:
 
 ```bash
-pnpm worker seed --corp 98819796 --pages 2 --max-members 150
+pnpm worker seed --corp 98127387 --pages 2 --max-members 150
 pnpm worker seed --alliance 99010240 --depth 2
 pnpm worker seed --character 90238227
-pnpm worker run sde-import '{"force":true}'
 ```
 
-## Worker-Jobs
+### Make it your own
 
-| Job                                        | Takt                | Ersetzt (alt)                              | Aufgabe                                                                         |
-| ------------------------------------------ | ------------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
-| `killmail-feed`                            | 1 min (läuft ~50 s) | `poll_r2.js`                               | R2Z2 lesen, Killmails + Teilnehmer speichern, Aktivität/Mitflieger aggregieren  |
-| `affiliation-sweep`                        | 20 s                | `update_characters_by_affiliation*.js`     | Corp-/Allianz-Wechsel + Biomass erkennen (Tier-basiert: 1 h … 7 d)              |
-| `character-sweep`                          | 1 min               | `update_characters*.js`, `update_names.js` | Namen (bulk), Birthday, Sec-Status, Titel                                       |
-| `history-sweep`                            | 1 min               | `update_characters_history.js`             | Corp-Historie für geänderte Chars                                               |
-| `corporation-sweep`                        | 1 min               | `update_corporations.js`                   | Corp-Details + Allianz-Historie, Änderungsprotokoll                             |
-| `alliance-sweep`                           | 1 min               | `update_alliances.js`                      | Allianz-Details + Mitglieds-Corps                                               |
-| `recalc-aggregates`                        | 30 s                | `recalculate_*.js`                         | Getrackte Member, Ø-Sec, Aktivitätslevel                                        |
-| `snapshot-daily`                           | täglich             | `daily.js`                                 | `member_snapshots`, Delta 7/30 Tage                                             |
-| `build-toplists` / `build-stats`           | 2 h / 4 h           | `home.js`, `stats.js`                      | Toplisten + Statistik nach `kv_cache`                                           |
-| `detect-corp-events`                       | 6 h                 | –                                          | Massenbewegungen (≥ 5 Member in 3 Tagen von/zur selben Corp)                    |
-| `bazaar-sync`                              | 3 h                 | –                                          | Character Bazaar im offiziellen Forum: Verkaufsthreads → Char (nur Indiz)       |
-| `recruitment-sync`                         | 3 h                 | –                                          | Recruitment-Boards im Forum: Anzeigen → Poster → Corp/Allianz (Recruitment-Tab) |
-| `war-sync`                                 | 10 min              | –                                          | Kriege (Wardecs) aus ESI: neue, laufende, Backfill bis Mai 2018                 |
-| `db-maintenance`                           | täglich             | –                                          | `PRAGMA optimize`, WAL-Checkpoint                                               |
-| `sde-import`                               | täglich             | –                                          | EVE-SDE von Fenris Creations (nur bei neuem Build)                              |
-| `discover-new-characters`                  | 15 s, nur Prod      | `populate_newbies.js`                      | Neue Char-IDs proben                                                            |
-| `refresh-character/-corporation/-alliance` | on demand           | –                                          | Einzel-Refresh (Web, Seed)                                                      |
+A few places name the public instance and the people running it. Change them for your own deployment:
 
-## Worker-CLI
+| What                                  | Where                                                                 |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| Operator line and in-game corporation | `OPERATOR` in `apps/web/src/components/site-footer.tsx`               |
+| "Support us" dialog (ISK donations)   | `apps/web/src/components/support-us.tsx`                              |
+| About page story and credits          | `apps/web/src/app/about/page.tsx`                                     |
+| Canonical domain and alias redirects  | `apps/web/next.config.ts`, fallback in `apps/web/src/lib/site-url.ts` |
+| Label on Open Graph images            | `apps/web/src/lib/og.tsx`                                             |
+
+Keep the CCP / Fenris Creations notice in the footer: the
+[EVE developer license](https://developers.eveonline.com) asks for it.
+
+## How the worker runs
+
+All jobs come from one queue in SQLite. A runner loop claims them by priority, runs up to `WORKER_CONCURRENCY`
+at once with a limit per job type, and keeps `WORKER_RESERVED_SLOTS` free for refreshes triggered by visitors,
+so a page visit never waits behind long background jobs.
+
+```mermaid
+flowchart TB
+  subgraph IN["Who enqueues jobs"]
+    direction LR
+    WEB["Web app<br/>page visit → priority 5"]
+    CRON["Scheduler<br/>cron schedules → priority 80"]
+    SELF["Jobs themselves<br/>e.g. affiliation → priority 90"]
+  end
+  Q[("jobs table in SQLite<br/>ordered by priority, then time")]
+  WEB --> Q
+  CRON --> Q
+  SELF --> Q
+  Q --> LOOP{"Runner loop<br/>polls every 0.05–0.5 s<br/>8 jobs at once, 2 kept for visitors"}
+  subgraph OD["On demand · served first"]
+    direction TB
+    RC["refresh-character ×10"]
+    RCO["refresh-corporation ×5"]
+    RA["refresh-alliance ×3"]
+    KB["killmail-backfill ×1"]
+  end
+  subgraph SW["ESI sweeps · ×1 each"]
+    direction TB
+    ST["esi-status · 1 min"]
+    AF["affiliation · 20 s"]
+    CS["character / history · 1 min"]
+    COS["corporation / alliance · 1 min"]
+  end
+  subgraph FD["Feeds · ×1 each"]
+    direction TB
+    KF["killmail-feed · 1 min"]
+    WS["war-sync · 10 min"]
+    BZ["bazaar-sync · 3 h"]
+    RS["recruitment-sync · 3 h"]
+  end
+  subgraph DV["Derived · database only"]
+    direction TB
+    RG["recalc · 30 s"]
+    TL["toplists / stats · 2–4 h"]
+    EV["corp-events · 6 h"]
+    DL["snapshot / SDE / maintenance · daily"]
+  end
+  LOOP --> OD
+  LOOP --> SW
+  LOOP --> FD
+  LOOP --> DV
+  ESI[["ESI · one shared client<br/>rate-limit groups, error limit, max in flight"]]
+  ZK[["zKillboard<br/>R2Z2 feed + API · paced per host"]]
+  FO[["EVE Online forums<br/>Character Bazaar + recruitment · paced per host"]]
+  OD --> ESI
+  SW --> ESI
+  WS --> ESI
+  RS --> ESI
+  KF --> ZK
+  KB --> ZK
+  BZ --> FO
+  RS --> FO
+  classDef src fill:#e1f5ee,stroke:#0f6e56,color:#04342c;
+  classDef q fill:#faeeda,stroke:#854f0b,color:#412402;
+  class ESI,ZK,FO src;
+  class Q,LOOP q;
+```
+
+What happens when someone opens a page the database does not know well yet:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor V as Visitor
+  participant W as Web app
+  participant Q as jobs table
+  participant R as Worker loop
+  participant E as ESI
+  participant Z as zKillboard
+  V->>W: opens /corporation/123
+  W->>Q: refresh-corporation:123 (priority 5)
+  W->>Q: killmail-backfill (priority 6, at most once a day)
+  W-->>V: page + "queue position 3 · about 10 s"
+  loop every 3–30 s while waiting
+    V->>W: router.refresh()
+    W->>Q: read position + worker heartbeat
+    W-->>V: new position / ETA
+  end
+  R->>Q: claim (free slot, by priority)
+  activate R
+  R->>E: GET /corporations/123 (ETag)
+  R->>E: GET /corporations/123/alliancehistory
+  R->>Q: job done → row deleted
+  deactivate R
+  R->>Z: backfill: latest ~200 kills (paced)
+  V->>W: router.refresh()
+  W-->>V: full data, the hint disappears
+  Note over R,E: war-sync, bazaar-sync, recruitment-sync, killmail-feed and the sweeps<br/>run on their own schedules. A page visit does not start them.
+```
+
+Identical requests collapse into one job (`dedupe_key`) and the queue is capped, so a thousand visitors opening
+the same page still cause a single refresh.
+
+### Jobs
+
+| Job                                        | Schedule           | Task                                                                          |
+| ------------------------------------------ | ------------------ | ----------------------------------------------------------------------------- |
+| `killmail-feed`                            | 1 min (runs ~50 s) | Read R2Z2, store killmails and participants, aggregate activity and co-pilots |
+| `affiliation-sweep`                        | 20 s               | Detect corporation / alliance changes and biomassing (tiered: 1 h … 7 d)      |
+| `character-sweep`                          | 1 min              | Names (bulk), birthday, security status, title                                |
+| `history-sweep`                            | 1 min              | Corporation history of characters that changed                                |
+| `corporation-sweep`                        | 1 min              | Corporation details, alliance history, change log                             |
+| `alliance-sweep`                           | 1 min              | Alliance details and member corporations                                      |
+| `sync-alliance-list`                       | hourly             | All alliances from ESI                                                        |
+| `recalc-aggregates`                        | 30 s               | Tracked members, average security status, activity level                      |
+| `snapshot-daily`                           | daily              | `member_snapshots`, 7- and 30-day deltas                                      |
+| `build-toplists` / `build-stats`           | 2 h / 4 h          | Rankings and statistics into `kv_cache`                                       |
+| `detect-corp-events`                       | 6 h                | Mass movements (≥ 5 members within 3 days from / to the same corporation)     |
+| `war-sync`                                 | 10 min             | Wars from ESI: new, running, backfill to May 2018                             |
+| `bazaar-sync`                              | 3 h                | Character Bazaar sale threads on the forums → character (a hint only)         |
+| `recruitment-sync`                         | 3 h                | Recruitment boards on the forums (last six months) → poster → corp / alliance |
+| `sde-import`                               | daily              | Static Data Export, only when a new build is out                              |
+| `db-maintenance`                           | daily              | `PRAGMA optimize`, WAL checkpoint                                             |
+| `discover-new-characters`                  | 15 s, production   | Probe for newly created character ids                                         |
+| `refresh-character/-corporation/-alliance` | on demand          | Single refresh (page visit, seed)                                             |
+| `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                        |
+
+### Rate limits
+
+EvETrace is a guest on other people's servers and paces itself accordingly:
+
+- **ESI** – follows the rate-limit groups (`X-Ratelimit-*`) and the error limit, pauses only the affected group
+  on 429 and everything on 420, uses ETags so unchanged data costs nothing, caps requests in flight
+  (`ESI_MAX_INFLIGHT`) and detects downtime through `/status`.
+- **zKillboard** – the R2Z2 feed at 10 requests/s (the limit is 15/s, with a one-hour ban above it), the API at
+  one request per 1.1 s, gzip and a `User-Agent` on every request.
+- **Forums** – one page every 1.5 s, shared by both forum jobs.
+- On 429, 420 or 503 a host is left alone until `Retry-After` has passed (for an hour after a zKillboard 403).
+  Jobs that hit a paused host go back into the queue without using up an attempt.
+
+### Worker CLI
 
 ```bash
-pnpm worker jobs                      # bekannte Job-Typen
-pnpm worker status                    # Queue-Statistik
-pnpm worker run sync-alliance-list    # Job sofort ausführen
-pnpm worker enqueue <type> '{"id":1}' # Job einreihen
+pnpm worker jobs                       # list job types
+pnpm worker status                     # queue statistics
+pnpm worker run <type> ['{"key":1}']   # run a job right now
+pnpm worker enqueue <type> '{"id":1}'  # queue a job
+pnpm worker seed --corp <id> | --alliance <id> | --character <id> [--depth 1|2] [--pages 2] [--max-members 500]
 ```
 
-## URLs und API
+## URLs and API
 
-- Alte URLs bleiben gültig: `/character/<name>` und `/pilot/<name>` leiten per 308 auf die ID-URL um,
-  `/list/corp/char/…` und `/list/alli/corp/…` auf die Entity-Seite. Unmögliche IDs liefern 404,
-  IDs eines anderen Typs (`/character/<corp-id>`) leiten auf die richtige Seite um (`src/proxy.ts`).
-- **API v1** (altes Format, CORS `*`): `/api/{character|corplist|allilist|corpdeparted|corpjoined}/<id>[/page/<n>]`,
-  `/autocomplete/<query>`.
-- **API v2:** `/api/v2/character/<id>/alts` (Kandidaten mit Signalen), `/api/v2/corporation/<id>/members`.
+- **EVE Who–compatible URLs**: `/character/<name>` and `/pilot/<name>` redirect (308) to the id URL;
+  `/list/corp/char/…` and `/list/alli/corp/…` go to the entity page. Impossible ids return 404; an id of another
+  kind (`/character/<corp-id>`) redirects to the right page.
+- **API v1** (EVE Who format, CORS `*`):
+  `/api/{character|corplist|allilist|corpdeparted|corpjoined}/<id>[/page/<n>]`, `/autocomplete/<query>`.
+- **API v2**: `/api/v2/character/<id>/alts` (candidates with signals), `/api/v2/corporation/<id>/members`.
 
-## Schema ändern
+## Development
 
 ```bash
-# packages/db/src/schema/*.ts anpassen, dann:
-pnpm db:generate --name <beschreibung>
-pnpm db:migrate        # der Worker migriert beim Start auch automatisch
+pnpm install
+cp .env.example .env      # set USER_AGENT
+pnpm dev                  # web on http://localhost:3000 + worker (migrates on start)
+pnpm worker run sde-import
+pnpm worker seed --corp 98127387 --pages 2 --max-members 150
 ```
 
-## Qualität
+With `NODE_ENV=development` the character discovery job stays off.
+
+### Changing the schema
+
+```bash
+# edit packages/db/src/schema/*.ts, then:
+pnpm db:generate --name <description>
+pnpm db:migrate        # the worker also migrates on start
+```
+
+### Checks
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm test
-pnpm --filter @evetrace/web e2e     # Playwright-Smoke-Tests gegen laufende Instanz mit Daten
+pnpm --filter @evetrace/web e2e     # Playwright smoke tests against a running instance with data
 ```
 
-Die Smoke-Tests nutzen den lokal installierten Chrome und suchen sich IDs aus den vorhandenen Daten.
-Ohne Chrome: `pnpm --filter @evetrace/web exec playwright install chromium`, dann mit leerem `E2E_BROWSER_CHANNEL=` starten.
-Gegen eine andere Instanz: `E2E_BASE_URL=https://… pnpm --filter @evetrace/web e2e`.
+The smoke tests use your local Chrome and pick ids from the existing data. Without Chrome, run
+`pnpm --filter @evetrace/web exec playwright install chromium` and start them with an empty
+`E2E_BROWSER_CHANNEL=`. To test another instance: `E2E_BASE_URL=https://… pnpm --filter @evetrace/web e2e`.
+
+## Credits
+
+- Squizz Caphinator for EVE Who and [zKillboard](https://zkillboard.com), which set the standard for this kind of
+  tool and still provide the killmails EvETrace learns from.
+- CCP Games / Fenris Creations for ESI, the SDE, the image server and the forums.
+- Run by [Bitslix](https://bitslix.com), in game Bitslix Inc. Ideas, bugs or a pilot that looks wrong?
+  Open an issue or send an EVE mail to the corporation.
+
+## License
+
+The code is released under the [MIT License](LICENSE). EVE Online data, names, images and logos remain the
+property of CCP hf. and are used under the EVE developer license; they are not covered by the MIT License.
+
+---
+
+<sub>
+© CCP hf., operating as Fenris Creations. All rights reserved. "EVE", "EVE Online", "CCP", "Fenris Creations" and
+all related logos and images are trademarks or registered trademarks of CCP hf. EvETrace is a fan project and
+not affiliated with or endorsed by Fenris Creations.
+</sub>
