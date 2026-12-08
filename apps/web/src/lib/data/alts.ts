@@ -367,6 +367,7 @@ function features(
     sharedCorps: corps,
     nearby: near,
     career,
+    sameCorp: a.corpId !== null && a.corpId === b.corpId && a.corpId > NPC_CORP_MAX_ID,
     commonNameParts: common,
   };
 }

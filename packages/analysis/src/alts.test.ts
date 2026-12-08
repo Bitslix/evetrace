@@ -61,7 +61,7 @@ describe("scoreAlt", () => {
       killmailsB: 35,
       syncEvents: [sync(98000001)],
     });
-    expect(r.signals.map((s) => s.key).sort()).toEqual(["creation", "killmails", "name", "sync"]);
+    expect(r.signals.map((s) => s.key).sort()).toEqual(["batch", "creation", "killmails", "name", "sync"]);
     expect(r.score).toBeGreaterThan(60);
     expect(r.score).toBeLessThanOrEqual(100);
   });
@@ -239,6 +239,55 @@ describe("name similarity", () => {
     const r = scoreAlt({ ...base, nameA: "689006", nameB: "689002" });
     expect(r.signals.map((s) => s.key)).toEqual(["name"]);
     expect(r.score).toBeLessThan(ALT_MIN_SCORE);
+  });
+
+  it("covers series numbered up to 20 apart", () => {
+    expect(sim("Aemeath", "Aemeath01")).toMatchObject({ kind: "series", value: 0.9 });
+    expect(sim("Aemeath01", "Aemeath20").value).toBe(1);
+    expect(sim("Aemeath1", "Aemeath01").value).toBe(1);
+    expect(sim("Aemeath01", "Aemeath45").value).toBe(0.75);
+  });
+
+  it("a series created and moved together is one batch, a strong indication", () => {
+    const tight = { ...sync(98000001, 20), leave: false, joinTight: true };
+    const r = scoreAlt({
+      ...base,
+      nameA: "NM1007",
+      nameB: "NM1006",
+      birthdayDeltaDays: 0.3,
+      syncEvents: [tight],
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.points).toBe(25);
+    expect(r.score).toBeGreaterThanOrEqual(55);
+  });
+
+  it("a series moving corp in lockstep again and again is a batch too", () => {
+    const tight = (corpId: number) => ({ ...sync(corpId, 20), joinTight: true, leaveTight: true });
+    const r = scoreAlt({
+      ...base,
+      nameA: "NM1007",
+      nameB: "NM1017",
+      syncEvents: [tight(98000001), tight(98000002), tight(98000003)],
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.points).toBe(25);
+    expect(altLevel(r.score)).toBe("strong");
+  });
+
+  it("a series in the same corp, created weeks apart, is a batch", () => {
+    const r = scoreAlt({
+      ...base,
+      nameA: "Mack N Cheese1",
+      nameB: "Mack N Cheese9",
+      birthdayDeltaDays: 12,
+      sameCorp: true,
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.points).toBe(25);
+    expect(altLevel(r.score)).toBe("strong");
+  });
+
+  it("no batch for a loosely similar name", () => {
+    const r = scoreAlt({ ...base, nameA: "Anna Petrov", nameB: "Anna Petrova", birthdayDeltaDays: 0.3 });
+    expect(r.signals.find((s) => s.key === "batch")).toBeUndefined();
   });
 
   it("a numbered series created together is listed", () => {

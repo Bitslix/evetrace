@@ -85,11 +85,22 @@ export interface AltFeatures {
   nearby?: number;
   /** How much of the time both were in player corps they spent in the same one. */
   career?: Career;
+  /** Both are in the same player corporation right now. */
+  sameCorp?: boolean;
   /** Name parts many characters carry; see {@link nameSimilarity}. */
   commonNameParts?: ReadonlySet<string>;
 }
 
-export type SignalKey = "sync" | "creation" | "killmails" | "timezone" | "name" | "corp" | "nearby" | "apart";
+export type SignalKey =
+  | "sync"
+  | "creation"
+  | "killmails"
+  | "timezone"
+  | "name"
+  | "batch"
+  | "corp"
+  | "nearby"
+  | "apart";
 
 export interface Signal {
   key: SignalKey;
@@ -123,7 +134,7 @@ export function altLevel(score: number): AltLevel {
 
 /** Flying together and keeping the same hours alone never make a strong case: corp mates do both. */
 export const ACTIVITY_ONLY_CAP = 20;
-const IDENTITY: SignalKey[] = ["sync", "creation", "name", "corp"];
+const IDENTITY: SignalKey[] = ["sync", "creation", "name", "batch", "corp"];
 
 export const SIGNAL_MAX: Record<SignalKey, number> = {
   sync: 55,
@@ -131,6 +142,7 @@ export const SIGNAL_MAX: Record<SignalKey, number> = {
   killmails: 20,
   timezone: 10,
   name: 30,
+  batch: 25,
   corp: 45,
   nearby: 10,
   /** Counts against: magnitude of the deduction. */
@@ -307,7 +319,9 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
       const delta = Math.abs(na.num - nb.num);
       const wide = Math.max(na.width, nb.width);
       if (base.length >= 3 || wide >= 3) {
-        if (delta <= 10) add(1, "series", `numbered series (“${a}” / “${b}”), numbers ${delta} apart`);
+        // Up to 20 apart: players number their alts 01–20 and more, and a gap of a few is common.
+        if (delta === 0) add(1, "series", `the same number written differently (“${a}” / “${b}”)`);
+        else if (delta <= 20) add(1, "series", `numbered series (“${a}” / “${b}”), numbers ${delta} apart`);
         else if (delta <= 100)
           add(0.75, "series", `numbered series (“${a}” / “${b}”), numbers ${delta} apart`);
         // Further apart is a common word with random numbers ("Raven 463" / "Raven74").
@@ -521,6 +535,35 @@ export function scoreAlt(f: AltFeatures): AltScore {
         max: SIGNAL_MAX.nearby,
         detail: `${f.nearby}× on separate small-gang killmails in the same system within half an hour, on the same side`,
       });
+  }
+
+  // 7b. One batch of characters: a numbered or near-identical name together with creation close
+  // together, the same player corp or corp moves within minutes. Each alone has innocent
+  // explanations; together they describe one player rolling and moving a set of characters, which
+  // friends do not. The strongest part counts, a second one adds 10.
+  if (n.value >= 0.9) {
+    const d = f.birthdayDeltaDays;
+    const moves = f.syncEvents.filter((e) => e.joinTight || e.leaveTight).length;
+    const together = Boolean(f.sameCorp) || (f.career?.togetherDays ?? 0) >= 1;
+    const parts = [
+      d !== null && d <= 2 && { pts: 15, text: `created ${d < 1 ? "the same day" : "within two days"}` },
+      d !== null && d > 2 && d <= 30 && { pts: 8, text: `created ${Math.round(d)} days apart` },
+      together && { pts: 15, text: f.sameCorp ? "in the same corp" : "in the same corp before" },
+      moves > 0 && {
+        pts: moves >= 3 ? 25 : 12,
+        text: `moved corp within minutes of each other${moves > 1 ? ` ${moves}×` : ""}`,
+      },
+    ].filter((x): x is { pts: number; text: string } => Boolean(x));
+    if (parts.length) {
+      const best = Math.max(...parts.map((x) => x.pts));
+      signals.push({
+        key: "batch",
+        label: "One batch of characters",
+        points: Math.min(SIGNAL_MAX.batch, best + (parts.length > 1 ? 10 : 0)),
+        max: SIGNAL_MAX.batch,
+        detail: `${n.kind === "series" ? "Numbered" : "Near-identical"} names, ${parts.map((x) => x.text).join(", ")}`,
+      });
+    }
   }
 
   // 8. Separate careers count against: in the same corp only a small part of the time both were in
