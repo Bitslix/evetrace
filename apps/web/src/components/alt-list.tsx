@@ -4,7 +4,7 @@ import Link from "next/link";
 import { EntityLink } from "@/components/entity/entity-link";
 import { Badge } from "@/components/ui/badge";
 import type { AltCandidate } from "@/lib/data/alts";
-import { fmtDate } from "@/lib/format";
+import { fmtDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const LEVEL = {
@@ -29,10 +29,11 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
         <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
         <p>
           Scores combine public signals – synchronous corp moves, time together in small corps, creation date,
-          shared killmails, being in the same place, active hours and names. They are{" "}
+          shared killmails, being in the same place, active hours and similar or numbered names. They are{" "}
           <strong>indications, not proof</strong>: friends who always move and fly together look the same.
           Candidates below {ALT_MIN_SCORE} points are not listed; flying together, the same place and similar
-          hours alone count at most 20. Expand an entry to see why it was listed.
+          hours alone count at most 20, a similar name alone at most 30. Expand an entry to see why it was
+          listed.
         </p>
       </div>
       {candidates.length === 0 ? (
@@ -62,7 +63,7 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
                         className={cn(c.biomassed && "line-through opacity-60")}
                       />
                       <div className="truncate text-xs text-muted-foreground">
-                        {c.corpName ?? "–"} · born {fmtDate(c.birthday)}
+                        {c.corpName ?? "–"} · born {fmtDateTime(c.birthday)}
                       </div>
                     </div>
                     <div className="hidden flex-wrap justify-end gap-1 md:flex">

@@ -61,7 +61,7 @@ describe("scoreAlt", () => {
       killmailsB: 35,
       syncEvents: [sync(98000001)],
     });
-    expect(r.signals.map((s) => s.key).sort()).toEqual(["creation", "killmails", "name", "sync"]);
+    expect(r.signals.map((s) => s.key).sort()).toEqual(["batch", "creation", "killmails", "name", "sync"]);
     expect(r.score).toBeGreaterThan(60);
     expect(r.score).toBeLessThanOrEqual(100);
   });
@@ -188,11 +188,154 @@ describe("small corps together", () => {
 });
 
 describe("name similarity", () => {
-  it("detects numbering / alt suffixes", () => {
-    expect(nameSimilarity("Big Bob", "Big Bob Alt").value).toBe(1);
-    expect(nameSimilarity("Big Bob", "Big Bob 2").value).toBe(1);
-    expect(nameSimilarity("Alice Smith", "Bob Jones").reason).toBeNull();
+  const sim = (a: string, b: string, common?: Set<string>) => nameSimilarity(a, b, common);
+
+  it("detects alt suffixes and a number added to a name", () => {
+    expect(sim("Big Bob", "Big Bob Alt")).toMatchObject({ kind: "suffix", value: 0.9 });
+    expect(sim("Big Bob", "Big Bob 2")).toMatchObject({ kind: "series", value: 0.9 });
+    expect(sim("Quorks", "Quorks Cyno").kind).toBe("suffix");
+    expect(sim("Py Te", "Py Te II").kind).toBe("series");
+  });
+
+  it("detects numbered series, closer numbers count more", () => {
+    expect(sim("689006", "689002")).toMatchObject({ kind: "series", value: 1 });
+    expect(sim("Mack N Cheese1", "Mack N Cheese2").value).toBe(1);
+    expect(sim("zLegion 05", "zLegion 10").value).toBe(1);
+    expect(sim("NM1000", "NM1050").value).toBe(0.75);
+    expect(sim("shadow561", "shadow7719").reason).toBeNull();
+    expect(sim("shadow561", "shadow961").reason).toBeNull();
+  });
+
+  it("ignores far-apart plain numbers, short numbers and generated stub names", () => {
+    expect(sim("689006", "712345").reason).toBeNull();
+    expect(sim("12", "13").reason).toBeNull();
+    expect(sim("Caldari Citizen 90013676", "Caldari Citizen 90013677").reason).toBeNull();
+    expect(sim("Character 90002475", "Character 90002476").reason).toBeNull();
+  });
+
+  it("handles single names and first + last names", () => {
+    expect(sim("Quorks", "Quorks Tadaruwa")).toMatchObject({ kind: "single", value: 0.5 });
+    expect(sim("Quorks", "Quorkz").kind).toBe("typo");
+    expect(sim("Py Te", "PyTe")).toMatchObject({ kind: "spelling", value: 0.6 });
+    expect(sim("Py Te", "Te Py").kind).toBe("swapped");
+  });
+
+  it("ignores name parts many characters share", () => {
+    const common = new Set(["alexander", "skywalker"]);
+    expect(sim("Alexander Rennak", "Alexander Neal", common).reason).toBeNull();
+    expect(sim("Skywalker", "Darius Skywalker", common).reason).toBeNull();
+    expect(sim("JQoin Gengod", "Sallaria Gengod", common)).toMatchObject({ kind: "part", value: 0.4 });
+  });
+
+  it("short names one letter apart are a weak hint, a letter series", () => {
+    expect(sim("Py Te", "Py Ta")).toMatchObject({ kind: "short", value: 0.5 });
+    expect(sim("Py Te", "Py To")).toMatchObject({ kind: "short", value: 0.5 });
+    expect(sim("AB1", "AB2")).toMatchObject({ kind: "short", value: 0.5 });
+  });
+
+  it("a short letter series in the same corp is backed by the corp history", () => {
+    const alone = scoreAlt({ ...base, nameA: "Py Te", nameB: "Py Ta" });
+    expect(alone.score).toBe(15);
+    const r = scoreAlt({ ...base, nameA: "Py Te", nameB: "Py Ta", sameCorp: true, birthdayDeltaDays: 0.01 });
+    expect(r.signals.find((s) => s.key === "batch")?.label).toBe("Name and corp history match");
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+
+  it("does not match two-character names or unrelated names", () => {
+    expect(sim("Py", "Pa").reason).toBeNull();
+    expect(sim("Py", "Py Te").reason).toBeNull();
+    expect(sim("Alice Smith", "Bob Jones").reason).toBeNull();
+    expect(sim("Quorks", "Quorks").reason).toBeNull();
     expect(levenshtein("kitten", "sitting")).toBe(3);
+  });
+
+  it("never lists a candidate on the name alone", () => {
+    const r = scoreAlt({ ...base, nameA: "689006", nameB: "689002" });
+    expect(r.signals.map((s) => s.key)).toEqual(["name"]);
+    expect(r.score).toBeLessThan(ALT_MIN_SCORE);
+  });
+
+  it("covers series numbered up to 20 apart", () => {
+    expect(sim("Aemeath", "Aemeath01")).toMatchObject({ kind: "series", value: 0.9 });
+    expect(sim("Aemeath01", "Aemeath20").value).toBe(1);
+    expect(sim("Aemeath1", "Aemeath01").value).toBe(1);
+    expect(sim("Aemeath01", "Aemeath45").value).toBe(0.75);
+  });
+
+  it("a series created and moved together is one batch, a strong indication", () => {
+    const tight = { ...sync(98000001, 20), leave: false, joinTight: true };
+    const r = scoreAlt({
+      ...base,
+      nameA: "NM1007",
+      nameB: "NM1006",
+      birthdayDeltaDays: 0.3,
+      syncEvents: [tight],
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.points).toBe(25);
+    expect(r.score).toBeGreaterThanOrEqual(55);
+  });
+
+  it("a series moving corp in lockstep again and again is a batch too", () => {
+    const tight = (corpId: number) => ({ ...sync(corpId, 20), joinTight: true, leaveTight: true });
+    const r = scoreAlt({
+      ...base,
+      nameA: "NM1007",
+      nameB: "NM1017",
+      syncEvents: [tight(98000001), tight(98000002), tight(98000003)],
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.points).toBe(25);
+    expect(altLevel(r.score)).toBe("strong");
+  });
+
+  it("a series in the same corp, created weeks apart, is a batch", () => {
+    const r = scoreAlt({
+      ...base,
+      nameA: "Mack N Cheese1",
+      nameB: "Mack N Cheese9",
+      birthdayDeltaDays: 12,
+      sameCorp: true,
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.points).toBe(25);
+    expect(altLevel(r.score)).toBe("strong");
+  });
+
+  it("a name that is only alike needs the corp history to back it up", () => {
+    const alike = { ...base, nameA: "Py Te", nameB: "PyTe", birthdayDeltaDays: 0.3 };
+    expect(scoreAlt(alike).signals.find((s) => s.key === "batch")).toBeUndefined();
+    const r = scoreAlt({ ...alike, sameCorp: true });
+    const batch = r.signals.find((s) => s.key === "batch");
+    expect(batch?.label).toBe("Name and corp history match");
+    expect(batch?.detail).toContain("in the same corp");
+    const single = scoreAlt({ ...base, nameA: "Quorks", nameB: "Quorks Tadaruwa", sameCorp: true });
+    expect(single.signals.find((s) => s.key === "batch")?.points).toBe(15);
+  });
+
+  it("no batch for a loosely similar name", () => {
+    const r = scoreAlt({ ...base, nameA: "Anna Petrov", nameB: "Anna Petrova", birthdayDeltaDays: 0.3 });
+    expect(r.signals.find((s) => s.key === "batch")).toBeUndefined();
+  });
+
+  it("a numbered series created together is listed", () => {
+    const r = scoreAlt({ ...base, nameA: "689006", nameB: "689002", birthdayDeltaDays: 0.1 });
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+});
+
+describe("creation date", () => {
+  it("is exact to the minute and counts more the closer it is", () => {
+    const minutes = scoreAlt({ ...base, birthdayDeltaDays: 3 / 1440 }).signals[0];
+    const hours = scoreAlt({ ...base, birthdayDeltaDays: 5 / 24 }).signals[0];
+    expect(minutes?.detail).toBe("Created 3 minutes apart");
+    expect(hours?.detail).toBe("Created 5 hours apart");
+    expect(minutes?.points).toBeGreaterThan(hours?.points ?? 0);
+  });
+
+  it("falls back to the character ids when the birthday is unknown", () => {
+    const r = scoreAlt({ ...base, birthdayDeltaDays: null, idA: 2123384935, idB: 2123384942 });
+    expect(r.signals[0]).toMatchObject({ key: "creation", points: 15 });
+    expect(r.signals[0]?.detail).toContain("ids 7 apart");
+    const old = scoreAlt({ ...base, birthdayDeltaDays: null, idA: 90000001, idB: 90000002 });
+    expect(old.signals).toHaveLength(0);
   });
 });
 

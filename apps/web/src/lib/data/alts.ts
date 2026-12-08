@@ -5,6 +5,8 @@ import {
   type AltScore,
   type CareerStint,
   careerOverlap,
+  isPlaceholderName,
+  nameParts,
   nameSimilarity,
   type SharedCorp,
   type SyncEvent,
@@ -12,7 +14,7 @@ import {
 } from "@evetrace/analysis";
 import { NPC_CORP_MAX_ID } from "@evetrace/shared";
 import { cacheLife, cacheTag } from "next/cache";
-import { all, ftsQuery } from "./db";
+import { all } from "./db";
 
 const WINDOW = 48 * 3600;
 /** Two moves this close were most likely made by one player at one keyboard. */
@@ -122,6 +124,7 @@ export function syncEventsMany(
     rid: number;
     kind: "j" | "l";
     crowd: number;
+    tcrowd: number;
     tight: number;
     brief: number;
     at: number;
@@ -129,6 +132,8 @@ export function syncEventsMany(
     `select m.character_id main, o.character_id other, m.corporation_id corp, m.record_id rid, 'j' kind,
             (select count(distinct x.character_id) from char_corp_history x
               where x.corporation_id = m.corporation_id and x.start_date between m.start_date - ${WINDOW} and m.start_date + ${WINDOW}) crowd,
+            (select count(distinct x.character_id) from char_corp_history x
+              where x.corporation_id = m.corporation_id and x.start_date between m.start_date - ${TIGHT} and m.start_date + ${TIGHT}) tcrowd,
             abs(o.start_date - m.start_date) <= ${TIGHT} tight, ${BRIEF_BOTH} brief, m.start_date at
      from char_corp_history m
      join char_corp_history o on o.corporation_id = m.corporation_id and o.character_id != m.character_id
@@ -138,6 +143,8 @@ export function syncEventsMany(
      select m.character_id, o.character_id, m.corporation_id, m.record_id, 'l',
             (select count(distinct x.character_id) from char_corp_history x
               where x.corporation_id = m.corporation_id and x.end_date between m.end_date - ${WINDOW} and m.end_date + ${WINDOW}),
+            (select count(distinct x.character_id) from char_corp_history x
+              where x.corporation_id = m.corporation_id and x.end_date between m.end_date - ${TIGHT} and m.end_date + ${TIGHT}),
             abs(o.end_date - m.end_date) <= ${TIGHT}, ${BRIEF_BOTH}, m.end_date
      from char_corp_history m
      join char_corp_history o on o.corporation_id = m.corporation_id and o.character_id != m.character_id
@@ -175,7 +182,9 @@ export function syncEventsMany(
       e.leaveTight = Boolean(e.leaveTight) || Boolean(r.tight);
     }
     e.brief = Boolean(r.brief);
-    e.crowd = Math.min(e.crowd, r.crowd);
+    // A move within minutes is measured against who else moved within those minutes: in a big corp
+    // dozens join over two days, but two characters accepted in the same minute stand out.
+    e.crowd = Math.min(e.crowd, r.tight ? r.tcrowd : r.crowd);
     evs.set(r.rid, e);
   }
   return new Map(
@@ -340,6 +349,7 @@ function features(
   corps?: SharedCorp[],
   near?: number,
   career?: AltFeatures["career"],
+  common?: ReadonlySet<string>,
 ): AltFeatures {
   const s = typeof shared === "number" ? { n: shared } : shared;
   return {
@@ -357,6 +367,10 @@ function features(
     sharedCorps: corps,
     nearby: near,
     career,
+    idA: a.id,
+    idB: b.id,
+    sameCorp: a.corpId !== null && a.corpId === b.corpId && a.corpId > NPC_CORP_MAX_ID,
+    commonNameParts: common,
   };
 }
 
@@ -367,6 +381,72 @@ export interface AltCandidate extends AltScore {
   corpName: string | null;
   biomassed: boolean;
   birthday: number | null;
+}
+
+/** A name part carried by at least this many characters is common: sharing it says nothing. */
+const COMMON_PART = 10;
+
+/** The parts of these names that are common in the database ("alexander", "skywalker"). */
+function commonNameParts(names: (string | null)[]): Set<string> {
+  const parts = new Set<string>();
+  for (const n of names)
+    if (n) for (const t of nameParts(n)) if (t.length >= 3 && !/^\d+$/.test(t)) parts.add(t);
+  const out = new Set<string>();
+  for (const t of parts) {
+    const [r] = all<{ n: number }>(
+      `select count(*) n from (select 1 from search_index where search_index match ? and kind = 'character' limit ${COMMON_PART})`,
+      `"${t.replace(/"/g, "")}"`,
+    );
+    if ((r?.n ?? 0) >= COMMON_PART) out.add(t);
+  }
+  return out;
+}
+
+/** FTS prefix term for one name part. */
+const term = (t: string) => `"${t.replace(/"/g, "")}"*`;
+
+/**
+ * Characters whose names may belong to the same player, for {@link nameSimilarity} to judge: the
+ * same parts in any order ("Py Te", "Te Py", "Py Te 2"), the parts run together ("PyTe"), each
+ * distinctive part ("Quorks" → "Quorks Alt", "Quorks Tadaruwa") and the neighbours of a number
+ * ("689006" → "6890…", "Miner 07" → "Miner …").
+ */
+function nameLookalikes(id: number, name: string | null): number[] {
+  if (!name || isPlaceholderName(name)) return [];
+  const parts = name
+    .normalize("NFKC")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .slice(0, 6);
+  if (parts.length === 0) return [];
+  const queries = new Set<string>([parts.map(term).join(" ")]);
+  const words = parts.filter((t) => !/^\d+$/.test(t) && !/^[ivx]+$/i.test(t));
+  if (words.length && words.length < parts.length) queries.add(words.map(term).join(" "));
+  if (parts.length > 1 && parts.join("").length >= 4) queries.add(term(parts.join("")));
+  // Short names with another last letter ("Py Te" → "Py Ta", "Py To"): each part on its own, and a
+  // short single name without its last letter ("Quor" → "Quo…").
+  if (parts.join("").length < 8) {
+    if (parts.length > 1) for (const t of parts) queries.add(`"${t.replace(/"/g, "")}"`);
+    else if ((parts[0] as string).length >= 4) queries.add(term((parts[0] as string).slice(0, -1)));
+  }
+  for (const t of parts) {
+    if (t.length >= 4 && !/\d/.test(t)) queries.add(term(t));
+    const m = t.match(/^(.*?)(\d+)$/);
+    if (!m) continue;
+    const [, head = "", digits = ""] = m;
+    // Same number range: drop the last one or two digits ("689006" → "68900", "6890").
+    for (const cut of [1, 2])
+      if (t.length - cut >= 3 && digits.length > cut) queries.add(term(t.slice(0, -cut)));
+    if (head.length >= 3) queries.add(term(head));
+  }
+  const out = new Set<number>();
+  for (const q of queries)
+    for (const r of all<{ id: number }>(
+      `select rowid id from search_index where search_index match ? and kind = 'character' limit 60`,
+      q,
+    ))
+      if (r.id !== id) out.add(r.id);
+  return [...out];
 }
 
 /** Ranked possible alts of a character with a per-signal explanation. */
@@ -398,25 +478,15 @@ export async function getAltCandidates(id: number, limit = 30): Promise<AltCandi
     ))
       cands.add(r.id);
 
-  // Name look-alikes ("Name 2", "Name Alt", shared distinctive word).
-  for (const token of (main.name ?? "")
-    .split(/\s+/)
-    .filter((t) => t.length >= 4)
-    .slice(0, 3)) {
-    const q = ftsQuery(token);
-    if (!q) continue;
-    for (const r of all<{ id: number }>(
-      `select rowid id from search_index where search_index match ? and kind = 'character' limit 40`,
-      q,
-    ))
-      if (r.id !== id) cands.add(r.id);
-  }
-
-  const ids = [...cands].slice(0, 600);
+  // Name look-alikes first, so a long list of fleet mates cannot push them past the cap.
+  const names = nameLookalikes(id, main.name);
+  const ids = [...new Set([...names, ...cands])].slice(0, 600);
   const profiles = loadProfiles(ids);
   // "Same place" for every candidate, not just the main's top 40, so A→B and B→A agree.
   const nearAll = new Map([...near, ...nearby(id, ids, ids.length)]);
   const stints = careers([id, ...ids]);
+  // A shared name part is always one of the main's, so the main's parts are all that need counting.
+  const common = commonNameParts([main.name]);
   const now = nowSec();
   const out: AltCandidate[] = [];
   for (const cid of ids) {
@@ -424,7 +494,7 @@ export async function getAltCandidates(id: number, limit = 30): Promise<AltCandi
     if (!p?.name) continue;
     const career = careerOverlap(stints.get(id) ?? [], stints.get(cid) ?? [], now);
     const s = scoreAlt(
-      features(main, p, sync.get(cid), shared.get(cid), corps.get(cid), nearAll.get(cid), career),
+      features(main, p, sync.get(cid), shared.get(cid), corps.get(cid), nearAll.get(cid), career, common),
     );
     if (s.score < ALT_MIN_SCORE) continue;
     out.push({
@@ -449,6 +519,7 @@ export interface PairScore extends AltScore {
 export function scorePairs(ids: number[]): PairScore[] {
   const profiles = loadProfiles(ids);
   const stints = careers(ids);
+  const common = commonNameParts([...profiles.values()].map((p) => p.name));
   const now = nowSec();
   const out: PairScore[] = [];
   for (let i = 0; i < ids.length; i++) {
@@ -474,6 +545,7 @@ export function scorePairs(ids: number[]): PairScore[] {
             corps.get(bid),
             near.get(bid),
             careerOverlap(stints.get(a.id) ?? [], stints.get(b.id) ?? [], now),
+            common,
           ),
         ),
       });
@@ -518,6 +590,7 @@ export async function getCorpAltClusters(
     shared.set(`${r.a}:${r.b}`, r.n);
 
   const syncAll = syncEventsMany(ids, ids);
+  const common = commonNameParts([...profiles.values()].map((p) => p.name));
   const edges: AltCluster["edges"] = [];
   for (let i = 0; i < ids.length; i++) {
     const a = profiles.get(ids[i] as number);
@@ -532,8 +605,9 @@ export async function getCorpAltClusters(
       const s = sync.get(bid);
       const k = shared.get(key);
       const close = a.birthday && b.birthday && Math.abs(a.birthday - b.birthday) < 3 * DAY;
-      if (!s && !k && !close && !(a.name && b.name && nameSimilarity(a.name, b.name).reason)) continue;
-      const r = scoreAlt(features(a, b, s, k));
+      if (!s && !k && !close && !(a.name && b.name && nameSimilarity(a.name, b.name, common).reason))
+        continue;
+      const r = scoreAlt(features(a, b, s, k, undefined, undefined, undefined, common));
       if (r.score >= threshold)
         edges.push({ a: a.id, b: b.id, score: r.score, reasons: r.signals.map((x) => x.label) });
     }

@@ -85,9 +85,28 @@ export interface AltFeatures {
   nearby?: number;
   /** How much of the time both were in player corps they spent in the same one. */
   career?: Career;
+  /**
+   * Character ids. Since 2016 ids are handed out in order (about two a minute), so they date a
+   * character whose birthday ESI no longer returns (biomassed).
+   */
+  idA?: number;
+  idB?: number;
+  /** Both are in the same player corporation right now. */
+  sameCorp?: boolean;
+  /** Name parts many characters carry; see {@link nameSimilarity}. */
+  commonNameParts?: ReadonlySet<string>;
 }
 
-export type SignalKey = "sync" | "creation" | "killmails" | "timezone" | "name" | "corp" | "nearby" | "apart";
+export type SignalKey =
+  | "sync"
+  | "creation"
+  | "killmails"
+  | "timezone"
+  | "name"
+  | "batch"
+  | "corp"
+  | "nearby"
+  | "apart";
 
 export interface Signal {
   key: SignalKey;
@@ -121,14 +140,15 @@ export function altLevel(score: number): AltLevel {
 
 /** Flying together and keeping the same hours alone never make a strong case: corp mates do both. */
 export const ACTIVITY_ONLY_CAP = 20;
-const IDENTITY: SignalKey[] = ["sync", "creation", "name", "corp"];
+const IDENTITY: SignalKey[] = ["sync", "creation", "name", "batch", "corp"];
 
 export const SIGNAL_MAX: Record<SignalKey, number> = {
   sync: 55,
-  creation: 15,
+  creation: 20,
   killmails: 20,
   timezone: 10,
-  name: 15,
+  name: 30,
+  batch: 25,
   corp: 45,
   nearby: 10,
   /** Counts against: magnitude of the deduction. */
@@ -191,36 +211,213 @@ export function levenshtein(a: string, b: string): number {
   return prev[b.length] as number;
 }
 
-const ALT_WORDS = /\b(alt|alts|jr|junior|sr|ii|iii|iv|the\s*\d+|\d+)\b/g;
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^\p{L}\p{N} ]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+/**
+ * Words players tack onto a main's name for a second character ("Bob Alt", "Bob Cyno"). Roman
+ * numerals are numbering and handled with the numbers.
+ */
+const ALT_WORDS = new Set([
+  "alt",
+  "alts",
+  "jr",
+  "junior",
+  "sr",
+  "two",
+  "too",
+  "cyno",
+  "scout",
+  "hauler",
+  "haul",
+  "miner",
+  "mining",
+  "indy",
+  "industry",
+  "trader",
+  "trade",
+  "bank",
+  "market",
+  "ratter",
+  "prober",
+  "booster",
+  "links",
+  "spy",
+]);
+const ROMAN: Record<string, number> = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
 
-/** 0..1 name similarity plus the pattern that matched (e.g. "Name 2", "Name Alt"). */
-export function nameSimilarity(a: string, b: string): { value: number; reason: string | null } {
-  const na = norm(a);
-  const nb = norm(b);
-  if (!na || !nb) return { value: 0, reason: null };
-  const ca = na.replace(ALT_WORDS, "").replace(/\s+/g, " ").trim();
-  const cb = nb.replace(ALT_WORDS, "").replace(/\s+/g, " ").trim();
-  if (ca.length >= 3 && ca === cb && na !== nb)
-    return { value: 1, reason: `same base name “${ca}” with numbering/alt suffix` };
-  const dist = levenshtein(na, nb);
-  const ratio = 1 - dist / Math.max(na.length, nb.length);
-  if (ratio >= 0.75 && Math.min(na.length, nb.length) >= 5)
-    return { value: ratio, reason: `${Math.round(ratio * 100)}% similar` };
-  const ta = na.split(" ");
-  const tb = nb.split(" ");
-  const shared = ta.filter((t) => t.length >= 5 && tb.includes(t));
-  if (shared.length) return { value: 0.55, reason: `shared name part “${shared[0]}”` };
-  return { value: ratio > 0.5 ? ratio * 0.5 : 0, reason: null };
+/**
+ * Names the game or the database gave, not the player: DUST 514 mercenaries, placeholder citizens
+ * and "Character 90000001" style stubs. Thousands share a pattern, so they never say anything.
+ */
+const PLACEHOLDER =
+  /^(?:(?:amarr|caldari|gallente|minmatar|jove)\s+(?:dust\s*)?citizen|dust\s*citizen|character)\s+\d+$/i;
+
+/** A generated stub name ("Caldari Citizen 90013676"): never compared. */
+export const isPlaceholderName = (name: string) => PLACEHOLDER.test(name.trim());
+
+/** Lower case, accents and punctuation dropped, split into name parts ("Py Te" → ["py", "te"]). */
+export function nameParts(name: string): string[] {
+  return name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** The name without its last number: "Mack N Cheese3" → stem "macknchees#", number 3. */
+function numbering(parts: string[]): { stem: string; num: number | null; width: number } {
+  const p = [...parts];
+  const last = p[p.length - 1];
+  if (p.length > 1 && last && ROMAN[last]) p[p.length - 1] = String(ROMAN[last]);
+  const compact = p.join("");
+  const m = compact.match(/^(.*?)(\d+)(\D*)$/);
+  if (!m) return { stem: compact, num: null, width: 0 };
+  return { stem: `${m[1]}#${m[3]}`, num: Number(m[2]), width: (m[2] as string).length };
+}
+
+export type NameMatch = "spelling" | "series" | "suffix" | "swapped" | "typo" | "short" | "single" | "part";
+
+export interface NameSimilarity {
+  /** 0..1, how much the two names point at one player. */
+  value: number;
+  kind: NameMatch | null;
+  reason: string | null;
+}
+
+/**
+ * How much two character names look like one player's: the same name written differently, a
+ * numbered series ("Miner 01" / "Miner 02", "689002" / "689006"), an alt suffix ("Bob" / "Bob Alt"),
+ * a single name inside a full one ("Quorks" / "Quorks Tadaruwa"), swapped parts or a typo.
+ * Short names one letter apart ("Py Te" / "Py Ta") are a weak hint: often one player's letter
+ * series, as often two players.
+ * `common` holds name parts many characters carry ("alexander", "skywalker"): sharing one of those
+ * says nothing.
+ */
+export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string>): NameSimilarity {
+  const none: NameSimilarity = { value: 0, kind: null, reason: null };
+  if (isPlaceholderName(a) || isPlaceholderName(b)) return none;
+  const pa = nameParts(a);
+  const pb = nameParts(b);
+  const ca = pa.join("");
+  const cb = pb.join("");
+  if (!ca || !cb || a.trim().toLowerCase() === b.trim().toLowerCase()) return none;
+  const found: NameSimilarity[] = [];
+  const add = (value: number, kind: NameMatch, reason: string) => found.push({ value, kind, reason });
+
+  // Same letters, different spacing, case or punctuation: "Py Te" / "PyTe" / "py-te".
+  if (ca === cb && ca.length >= 3)
+    add(0.6, "spelling", `the same name written differently (“${a}” / “${b}”)`);
+
+  // Numbered series. Pure numbers need three digits; a common word with random numbers
+  // ("shadow561" / "shadow442") is a weak hint only.
+  const na = numbering(pa);
+  const nb = numbering(pb);
+  // "Bob" / "Bob 2": the unnumbered name is the stem with the number at the end.
+  const numbered =
+    na.num !== null && nb.num !== null
+      ? na.stem === nb.stem
+      : na.num !== null
+        ? na.stem === `${nb.stem}#`
+        : nb.num !== null && nb.stem === `${na.stem}#`;
+  if (numbered) {
+    const base = na.stem.replace("#", "");
+    if (na.num === null || nb.num === null) {
+      if (base.length >= 3) add(0.9, "series", `the same name plus a number (“${a}” / “${b}”)`);
+    } else {
+      const delta = Math.abs(na.num - nb.num);
+      const wide = Math.max(na.width, nb.width);
+      if (base.length >= 3 || wide >= 3) {
+        // Up to 20 apart: players number their alts 01–20 and more, and a gap of a few is common.
+        if (delta === 0) add(1, "series", `the same number written differently (“${a}” / “${b}”)`);
+        else if (delta <= 20) add(1, "series", `numbered series (“${a}” / “${b}”), numbers ${delta} apart`);
+        else if (delta <= 100)
+          add(0.75, "series", `numbered series (“${a}” / “${b}”), numbers ${delta} apart`);
+        // Further apart is a common word with random numbers ("Raven 463" / "Raven74").
+      } else if (delta > 0 && delta <= 20 && base.length + wide >= 3) {
+        // Too short for a series on its own ("AB1" / "AB2"): a hint once the corp history agrees.
+        add(0.5, "short", `short names one number apart (“${a}” / “${b}”)`);
+      }
+    }
+  }
+
+  // Alt suffix: the same name with "Alt", "Cyno", "Jr" … or a number word added.
+  const core = (p: string[]) => p.filter((t) => !ALT_WORDS.has(t) && !/^\d+$/.test(t) && !ROMAN[t]).join(" ");
+  const ka = core(pa);
+  const kb = core(pb);
+  if (ka && ka === kb && ka.replace(/ /g, "").length >= 3 && pa.length !== pb.length) {
+    const extra = (pa.length > pb.length ? pa : pb).filter((t) => !ka.split(" ").includes(t));
+    add(0.9, "suffix", `the same name with “${extra.join(" ")}” added`);
+  }
+
+  // Swapped parts: "Py Te" / "Te Py".
+  if (
+    pa.length > 1 &&
+    pa.length === pb.length &&
+    ca !== cb &&
+    [...pa].sort().join(" ") === [...pb].sort().join(" ")
+  )
+    add(0.85, "swapped", "the same name parts in a different order");
+
+  // One or two letters off, only where the name is long enough for that to be unusual.
+  // Not where only the numbers differ: "shadow561" / "shadow961" are two random numbers.
+  const dist = numbered ? 0 : levenshtein(ca, cb);
+  const short = Math.min(ca.length, cb.length);
+  if (dist > 0 && ((dist === 1 && short >= 5) || (dist === 2 && short >= 12)))
+    add(dist === 1 ? 0.75 : 0.5, "typo", `${dist} letter${dist === 1 ? "" : "s"} apart (“${a}” / “${b}”)`);
+  // Short names one letter apart ("Py Te" / "Py Ta" / "Py To"): a series made with letters. Plenty
+  // of unrelated players collide on names this short, so it is a hint for the corp history to back.
+  else if (dist === 1 && short >= 3) add(0.5, "short", `short names one letter apart (“${a}” / “${b}”)`);
+
+  // A single name that is one part of a full name: "Quorks" / "Quorks Tadaruwa".
+  const [one, full] = pa.length === 1 ? [pa, pb] : pb.length === 1 ? [pb, pa] : [null, null];
+  if (one && full && full.length > 1 && full.includes(one[0] as string) && !common?.has(one[0] as string)) {
+    const len = (one[0] as string).length;
+    if (len >= 4) add(0.5, "single", `the single name “${one[0]}” is part of the other name`);
+    else if (len === 3) add(0.4, "single", `the short name “${one[0]}” is part of the other name`);
+  }
+
+  // A shared distinctive part between two full names.
+  if (pa.length > 1 && pb.length > 1) {
+    const shared = pa.filter((t) => t.length >= 5 && !/^\d+$/.test(t) && pb.includes(t) && !common?.has(t));
+    if (shared.length) add(0.4, "part", `shared name part “${shared[0]}”`);
+  }
+
+  return found.sort((x, y) => y.value - x.value)[0] ?? none;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
+
+/** Ids from this one on are assigned in creation order. */
+const SEQUENTIAL_IDS = 2_100_000_000;
+/** Ids this close were created within about an hour of each other. */
+const ID_HOUR = 100;
+const HOUR = 1 / 24;
+
+/** Days between the two creations: from the birthdays, or estimated from the ids. */
+function creationGap(f: AltFeatures): { days: number; ids?: number } | null {
+  if (f.birthdayDeltaDays !== null) return { days: f.birthdayDeltaDays };
+  if (!f.idA || !f.idB || f.idA < SEQUENTIAL_IDS || f.idB < SEQUENTIAL_IDS) return null;
+  const ids = Math.abs(f.idA - f.idB);
+  return ids <= ID_HOUR ? { days: HOUR / 2, ids } : null;
+}
+
+const fmtGap = (days: number) =>
+  days < HOUR
+    ? `${Math.max(1, Math.round(days * 1440))} minute${Math.round(days * 1440) > 1 ? "s" : ""}`
+    : days < 1
+      ? `${Math.round(days * 24)} hour${Math.round(days * 24) === 1 ? "" : "s"}`
+      : `${Math.round(days)} day${Math.round(days) === 1 ? "" : "s"}`;
+
+/** How a name match reads at the start of a sentence. */
+const NAME_KIND: Record<NameMatch, string> = {
+  series: "Numbered names",
+  suffix: "The same name with an addition",
+  spelling: "The same name written differently",
+  swapped: "The same name parts swapped",
+  single: "A single name inside the other",
+  typo: "Names a few letters apart",
+  short: "Short names one letter or number apart",
+  part: "A shared name part",
+};
 
 export function scoreAlt(f: AltFeatures): AltScore {
   const signals: Signal[] = [];
@@ -279,17 +476,20 @@ export function scoreAlt(f: AltFeatures): AltScore {
       });
   }
 
-  // 2. Created close together.
-  if (f.birthdayDeltaDays !== null && f.birthdayDeltaDays <= 14) {
-    const d = f.birthdayDeltaDays;
-    let pts = d <= 1 ? 10 : d <= 7 ? 6 : 3;
+  // 2. Created close together. Birthdays are exact to the second, so characters rolled one after
+  // another in one session show up minutes apart, which friends starting together rarely manage.
+  // Without birthdays (biomassed characters) the ids stand in.
+  const gap = creationGap(f);
+  if (gap && gap.days <= 14) {
+    const d = gap.days;
+    let pts = d <= HOUR ? 15 : d <= 1 ? 10 : d <= 7 ? 6 : 3;
     if (f.sameFirstCorp) pts += 5;
     signals.push({
       key: "creation",
       label: "Created close together",
       points: Math.min(pts, SIGNAL_MAX.creation),
       max: SIGNAL_MAX.creation,
-      detail: `${d < 1 ? "Same day" : `${Math.round(d)} days apart`}${f.sameFirstCorp ? ", same starter corp" : ""}`,
+      detail: `${gap.ids !== undefined ? `Character ids ${gap.ids} apart, so created within about an hour (no birthday on record)` : `Created ${fmtGap(d)} apart`}${f.sameFirstCorp ? ", same starter corp" : ""}`,
     });
   }
 
@@ -333,13 +533,14 @@ export function scoreAlt(f: AltFeatures): AltScore {
       });
   }
 
-  // 5. Similar names.
-  const n = nameSimilarity(f.nameA, f.nameB);
-  if (n.reason && n.value >= 0.5) {
+  // 5. Similar names. Never enough on its own (max 30 < ALT_MIN_SCORE): many players share a
+  // word, and number farms are sold on. Together with a second signal it is strong.
+  const n = nameSimilarity(f.nameA, f.nameB, f.commonNameParts);
+  if (n.reason && n.value >= 0.4) {
     signals.push({
       key: "name",
-      label: "Similar names",
-      points: round(SIGNAL_MAX.name * Math.min(1, (n.value - 0.4) / 0.6)),
+      label: n.kind === "series" ? "Numbered names" : "Similar names",
+      points: round(SIGNAL_MAX.name * n.value),
       max: SIGNAL_MAX.name,
       detail: n.reason,
     });
@@ -385,6 +586,42 @@ export function scoreAlt(f: AltFeatures): AltScore {
       });
   }
 
+  // 7b. One batch of characters: a numbered or near-identical name together with creation close
+  // together, the same player corp or corp moves within minutes. Each alone has innocent
+  // explanations; together they describe one player rolling and moving a set of characters, which
+  // friends do not. The strongest part counts, a second one adds 10.
+  // A name that is only alike (written differently, parts swapped, a single name inside a full one,
+  // short names one letter apart)
+  // needs the corp history to back it up: shared corps or moves, not the creation date alone.
+  const strongName = n.value >= 0.9;
+  const alikeName =
+    n.kind === "spelling" || n.kind === "swapped" || n.kind === "single" || n.kind === "short";
+  if (n.kind && (strongName || alikeName)) {
+    const moves = f.syncEvents.filter((e) => e.joinTight || e.leaveTight).length;
+    const together = Boolean(f.sameCorp) || (f.career?.togetherDays ?? 0) >= 1;
+    const d = gap?.days ?? null;
+    const parts = [
+      d !== null && d <= HOUR && { pts: 20, text: `created ${fmtGap(d)} apart` },
+      d !== null && d > HOUR && d <= 2 && { pts: 15, text: `created ${fmtGap(d)} apart` },
+      d !== null && d > 2 && d <= 30 && { pts: 8, text: `created ${fmtGap(d)} apart` },
+      together && { pts: 15, text: f.sameCorp ? "in the same corp" : "in the same corp before" },
+      moves > 0 && {
+        pts: moves >= 3 ? 25 : 12,
+        text: `moved corp within minutes of each other${moves > 1 ? ` ${moves}×` : ""}`,
+      },
+    ].filter((x): x is { pts: number; text: string } => Boolean(x));
+    if (parts.length && (strongName || together || moves > 0)) {
+      const best = Math.max(...parts.map((x) => x.pts));
+      signals.push({
+        key: "batch",
+        label: strongName ? "One batch of characters" : "Name and corp history match",
+        points: Math.min(SIGNAL_MAX.batch, best + (parts.length > 1 ? 10 : 0)),
+        max: SIGNAL_MAX.batch,
+        detail: `${NAME_KIND[n.kind]}, ${parts.map((x) => x.text).join(", ")}`,
+      });
+    }
+  }
+
   // 8. Separate careers count against: in the same corp only a small part of the time both were in
   // player corps. Only matters when something else points at an alt.
   if (f.career && f.career.bothDays >= 365 && signals.length) {
@@ -410,7 +647,11 @@ export function scoreAlt(f: AltFeatures): AltScore {
   const against = signals.filter((x) => x.points < 0).reduce((sum, x) => sum + x.points, 0);
   let note: string | undefined;
   let total = identity + activity;
-  if (identity < 5 && activity > ACTIVITY_ONLY_CAP) {
+  // A loosely similar name (a shared rare part, a typo) does not lift the cap; a series does.
+  const anchor = signals
+    .filter((x) => IDENTITY.includes(x.key) && (x.key !== "name" || x.points >= 20))
+    .reduce((sum, x) => sum + x.points, 0);
+  if (anchor < 5 && activity > ACTIVITY_ONLY_CAP) {
     total = identity + ACTIVITY_ONLY_CAP;
     note = `Held at ${ACTIVITY_ONLY_CAP} points for activity: flying together and similar hours alone fit any corp mate.`;
   }
