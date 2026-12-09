@@ -120,4 +120,25 @@ describe("membershipSeries", () => {
     expect(points[0]?.active).toBe(1);
     expect(points.at(-1)?.active).toBe(2);
   });
+
+  it("gives the same window from only the stints still open at its start, given the earliest start", () => {
+    const stints = [
+      { start: t0 - 900 * day, end: t0 - 800 * day },
+      { start: t0 - 400 * day, end: null },
+      { start: t0 - 300 * day, end: t0 - 200 * day },
+      { start: t0 - 100 * day, end: t0 + 5 * day },
+      { start: t0 + 20 * day, end: null },
+    ];
+    const now = t0 + 60 * day;
+    const from = t0 - 30 * day;
+    const open = stints.filter((s) => s.end === null || s.end >= from);
+    expect(membershipSeries(open, now, { from, earliest: t0 - 900 * day })).toEqual(
+      membershipSeries(stints, now, { from }),
+    );
+    // A window starting after the first join, with no stint reaching into it, still has its points.
+    const gone = stints.slice(0, 1);
+    expect(membershipSeries([], now, { from, earliest: t0 - 900 * day })).toEqual(
+      membershipSeries(gone, now, { from }),
+    );
+  });
 });

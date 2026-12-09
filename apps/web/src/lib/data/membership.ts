@@ -30,13 +30,28 @@ export async function getCorporationMembership(id: number, years: number | null)
   "use cache";
   cacheLife("minutes");
   cacheTag(`corporation:${id}`);
-  const intervals = all<{ start: number; end: number | null }>(
-    `select start_date start, end_date "end" from char_corp_history where corporation_id = ? limit 250000`,
-    id,
-  );
   const now = nowSec();
-  const series = membershipSeries(intervals, now, years ? { from: now - years * 365 * DAY } : {});
-  return { ...series, snapshots: snapshots("corporation", id) };
+  if (!years) {
+    const intervals = all<{ start: number; end: number | null }>(
+      `select start_date start, end_date "end" from char_corp_history where corporation_id = ? limit 250000`,
+      id,
+    );
+    return { ...membershipSeries(intervals, now), snapshots: snapshots("corporation", id) };
+  }
+  // A window only needs the stints still open when it starts: a big corp has hundreds of thousands
+  // of older ones, which cost ~1.5 s to read from a cold disk on every page view.
+  const from = now - years * 365 * DAY;
+  const intervals = all<{ start: number; end: number | null }>(
+    `select start_date start, end_date "end" from char_corp_history
+     where corporation_id = ? and (end_date is null or end_date >= ?) limit 250000`,
+    id,
+    from,
+  );
+  const earliest = all<{ t: number | null }>(
+    `select min(start_date) t from char_corp_history where corporation_id = ?`,
+    id,
+  )[0]?.t;
+  return { ...membershipSeries(intervals, now, { from, earliest }), snapshots: snapshots("corporation", id) };
 }
 
 /** Member corporations over time from the corp ↔ alliance history. */

@@ -50,10 +50,19 @@ function nextBucket(t: number, g: Granularity): number {
 export function membershipSeries(
   intervals: readonly Interval[],
   now: number,
-  options: { from?: number; granularity?: Granularity } = {},
+  options: {
+    from?: number;
+    granularity?: Granularity;
+    /**
+     * Earliest start of all intervals, for a caller that passes only those still open at `from`
+     * (the others add nothing to a window that starts there): keeps the window where it would be.
+     */
+    earliest?: number | null;
+  } = {},
 ): { granularity: Granularity; points: MembershipPoint[] } {
-  if (intervals.length === 0) return { granularity: "month", points: [] };
-  const earliest = Math.min(...intervals.map((i) => i.start));
+  if (intervals.length === 0 && options.earliest == null) return { granularity: "month", points: [] };
+  let earliest = options.earliest ?? Number.POSITIVE_INFINITY;
+  for (const i of intervals) if (i.start < earliest) earliest = i.start;
   const from = Math.max(options.from ?? earliest, earliest);
   const granularity = options.granularity ?? pickGranularity(now - from);
 
