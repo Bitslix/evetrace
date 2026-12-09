@@ -11,6 +11,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { MemberListKind, MemberRow } from "@/lib/data/corporations";
 import { fmtDate, fmtDuration } from "@/lib/format";
+import { useEndlessScroll } from "@/lib/use-endless-scroll";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 100;
@@ -27,8 +28,9 @@ function keyOf(kind: MemberListKind, q: string): string {
 }
 
 /**
- * Member lists with "load more" paging via /api/v2/corporation/[id]/members. The name filter is
- * applied by the server, so it also finds members on pages not loaded yet.
+ * Member lists with endless scroll via /api/v2/corporation/[id]/members: the next 100 load while
+ * the end of the table is still a screen away. The name filter is applied by the server, so it
+ * also finds members on pages not loaded yet.
  */
 export function MemberList({
   corpId,
@@ -94,6 +96,11 @@ export function MemberList({
   const key = keyOf(list, term);
   const current = rows[key] ?? [];
   const busy = loading[key] ?? false;
+  const sentinel = useEndlessScroll(
+    () => load(list, term, (pages[key] ?? 1) + 1),
+    !done[key] && !busy && !error && !!rows[key],
+    key,
+  );
 
   return (
     <div className="space-y-3">
@@ -198,13 +205,19 @@ export function MemberList({
           )}
         </TableBody>
       </Table>
-      <div className="flex items-center justify-center gap-3 pb-4">
-        {error && <span className="text-sm text-red-700 dark:text-red-400">Failed to load: {error}</span>}
-        {busy && <LoaderCircleIcon className="size-4 animate-spin text-primary" />}
-        {!done[key] && !busy && rows[key] && (
-          <Button variant="outline" size="sm" onClick={() => load(list, term, (pages[key] ?? 1) + 1)}>
-            Load more
-          </Button>
+      <div ref={sentinel} className="flex min-h-4 items-center justify-center gap-3 pb-4">
+        {busy && <LoaderCircleIcon className="size-4 animate-spin text-primary" aria-label="Loading" />}
+        {error && (
+          <>
+            <span className="text-sm text-red-700 dark:text-red-400">Failed to load: {error}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => load(list, term, rows[key] ? (pages[key] ?? 1) + 1 : 1)}
+            >
+              Retry
+            </Button>
+          </>
         )}
       </div>
     </div>

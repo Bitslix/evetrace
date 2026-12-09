@@ -1,7 +1,8 @@
 "use client";
 
+import { LoaderCircleIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ResponsiveContainer, Sankey, type SankeyLinkProps, type SankeyNodeProps, Tooltip } from "recharts";
 import type { FlowData, FlowNode } from "@/lib/data/membership";
 import { LegendItem, SERIES, Segmented, TooltipBox } from "./chart-bits";
@@ -99,10 +100,41 @@ function NodeList({ title, nodes, color }: { title: string; nodes: FlowNode[]; c
   );
 }
 
-/** "Where do members come from and where do they go" for one corporation. */
-export function FlowSankey({ year, all, centerName }: { year: FlowData; all: FlowData; centerName: string }) {
+/**
+ * "Where do members come from and where do they go" for one corporation. The all-time flows are
+ * fetched only when picked: for a big corporation they walk every stint it ever had.
+ */
+export function FlowSankey({
+  year,
+  corpId,
+  centerName,
+}: {
+  year: FlowData;
+  corpId: number;
+  centerName: string;
+}) {
   const [range, setRange] = useState<Range>("year");
-  const f = range === "year" ? year : all;
+  const [all, setAll] = useState<FlowData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (range !== "all" || all) return;
+    let live = true;
+    setError(null);
+    fetch(`/api/v2/corporation/${corpId}/flows`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as FlowData;
+        if (live) setAll(data);
+      })
+      .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [range, all, corpId]);
+
+  const pending = range === "all" && !all;
+  const f = range === "year" || !all ? year : all;
   const data = buildData(f, centerName);
   const empty = f.sources.length === 0 && f.destinations.length === 0;
   const height = Math.max(260, Math.min(520, Math.max(f.sources.length, f.destinations.length) * 44));
@@ -118,10 +150,25 @@ export function FlowSankey({ year, all, centerName }: { year: FlowData; all: Flo
             { value: "all", label: "All time" },
           ]}
         />
-        <LegendItem color={SERIES.in} label={`Came from (${f.joined} joins)`} />
-        <LegendItem color={SERIES.out} label={`Went to (${f.left} departures)`} />
+        {!pending && (
+          <>
+            <LegendItem color={SERIES.in} label={`Came from (${f.joined} joins)`} />
+            <LegendItem color={SERIES.out} label={`Went to (${f.left} departures)`} />
+          </>
+        )}
       </div>
-      {empty ? (
+      {pending ? (
+        <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+          {error ? (
+            <span className="text-red-700 dark:text-red-400">Failed to load: {error}</span>
+          ) : (
+            <>
+              <LoaderCircleIcon className="size-4 animate-spin text-primary" />
+              Reading every join and departure…
+            </>
+          )}
+        </p>
+      ) : empty ? (
         <p className="py-10 text-center text-sm text-muted-foreground">No movements in this period.</p>
       ) : (
         <div className="overflow-x-auto">
@@ -157,10 +204,12 @@ export function FlowSankey({ year, all, centerName }: { year: FlowData; all: Flo
           </div>
         </div>
       )}
-      <div className="grid gap-6 sm:grid-cols-2">
-        <NodeList title="Came from" nodes={f.sources} color={SERIES.in} />
-        <NodeList title="Went to" nodes={f.destinations} color={SERIES.out} />
-      </div>
+      {!pending && (
+        <div className="grid gap-6 sm:grid-cols-2">
+          <NodeList title="Came from" nodes={f.sources} color={SERIES.in} />
+          <NodeList title="Went to" nodes={f.destinations} color={SERIES.out} />
+        </div>
+      )}
     </div>
   );
 }

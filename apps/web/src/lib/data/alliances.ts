@@ -41,11 +41,12 @@ export interface MemberCorp {
   last_activity: number | null;
 }
 
+export type AllianceCorpList = "current" | "joined" | "departed";
+
 export interface AlliancePage {
   info: AllianceInfo;
-  corps: MemberCorp[];
-  joined: MemberCorp[];
-  departed: MemberCorp[];
+  /** Sizes of the corporation lists; the lists themselves are paged (getAllianceCorps). */
+  counts: Record<AllianceCorpList, number>;
   changes: ChangeEntry[];
 }
 
@@ -71,31 +72,58 @@ export async function getAlliancePage(id: number): Promise<AlliancePage | null> 
   if (info.last_esi_update === null) cacheLife("seconds");
   else cacheLife("minutes");
 
-  const corps = all<MemberCorp>(
-    `select co.id, co.name, co.ticker, coalesce(co.member_count_esi, co.member_count_tracked) members,
-            co.delta_7d, co.avg_sec_status, co.activity, co.is_closed,
-            (select max(time) from killmail_participants where corporation_id = co.id) last_activity,
-            (select max(h.start_date) from corp_alliance_history h where h.corporation_id = co.id and h.alliance_id = ?) start_date,
-            null end_date
-     from corporations co where co.alliance_id = ? order by members desc`,
+  const counts = get<AlliancePage["counts"]>(
+    `select (select count(*) from corporations where alliance_id = ?) current,
+            count(*) joined, coalesce(sum(end_date is not null), 0) departed
+     from corp_alliance_history where alliance_id = ?`,
     id,
     id,
-  );
-  const history = (where: string, order: string) =>
-    all<MemberCorp>(
-      `select co.id, co.name, co.ticker, coalesce(co.member_count_esi, co.member_count_tracked) members,
-              co.delta_7d, co.avg_sec_status, co.activity, co.is_closed, h.start_date, h.end_date,
-              (select max(time) from killmail_participants where corporation_id = co.id) last_activity
-       from corp_alliance_history h join corporations co on co.id = h.corporation_id
-       where h.alliance_id = ? ${where} order by ${order} limit 200`,
-      id,
-    );
+  ) ?? { current: 0, joined: 0, departed: 0 };
 
-  return {
-    info,
-    corps,
-    joined: history("", "h.start_date desc"),
-    departed: history("and h.end_date is not null", "h.end_date desc"),
-    changes: getChanges("alliance", id),
-  };
+  return { info, counts, changes: getChanges("alliance", id) };
+}
+
+export const ALLIANCE_CORP_PAGE_SIZE = 100;
+
+/**
+ * One page of an alliance's member corporations (current, ever joined, departed). Paged because
+ * a big alliance has hundreds of corporations and thousands of history rows, and every row looks
+ * up its newest killmail; the page loads the next one when the visitor scrolls near the end.
+ */
+export async function getAllianceCorps(
+  id: number,
+  list: AllianceCorpList,
+  page: number,
+): Promise<MemberCorp[]> {
+  "use cache";
+  cacheTag(`alliance:${id}`);
+  cacheLife("minutes");
+  const offset = Math.max(0, page - 1) * ALLIANCE_CORP_PAGE_SIZE;
+  const lastActivity = `(select max(time) from killmail_participants where corporation_id = co.id) last_activity`;
+  if (list === "current") {
+    return all<MemberCorp>(
+      `select co.id, co.name, co.ticker, coalesce(co.member_count_esi, co.member_count_tracked) members,
+              co.delta_7d, co.avg_sec_status, co.activity, co.is_closed, ${lastActivity},
+              (select max(h.start_date) from corp_alliance_history h where h.corporation_id = co.id and h.alliance_id = ?) start_date,
+              null end_date
+       from corporations co where co.alliance_id = ?
+       order by members desc, co.id limit ? offset ?`,
+      id,
+      id,
+      ALLIANCE_CORP_PAGE_SIZE,
+      offset,
+    );
+  }
+  const where = list === "departed" ? "and h.end_date is not null" : "";
+  const order = list === "departed" ? "h.end_date desc" : "h.start_date desc";
+  return all<MemberCorp>(
+    `select co.id, co.name, co.ticker, coalesce(co.member_count_esi, co.member_count_tracked) members,
+            co.delta_7d, co.avg_sec_status, co.activity, co.is_closed, h.start_date, h.end_date, ${lastActivity}
+     from corp_alliance_history h join corporations co on co.id = h.corporation_id
+     where h.alliance_id = ? ${where}
+     order by ${order}, h.corporation_id, h.record_id limit ? offset ?`,
+    id,
+    ALLIANCE_CORP_PAGE_SIZE,
+    offset,
+  );
 }

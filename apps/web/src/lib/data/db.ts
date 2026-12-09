@@ -174,3 +174,23 @@ export function requestZkillStats(id: number): void {
       .run(key, JSON.stringify({ id }), key, ZKILL_STATS_CAP),
   );
 }
+
+/**
+ * Ask the worker for a fresh activity profile of a big corporation or alliance (kv_cache
+ * `activity:<kind>:<id>`). Shares the dedupe key with the worker's 6-hourly refresh, so a visit
+ * only moves an already queued job forward (priority 8: a visitor is waiting for it).
+ */
+export function requestActivityProfile(kind: "corporation" | "alliance", id: number): void {
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+         values ('activity-profile', ?, ?, 8, unixepoch(), 3, unixepoch())
+         on conflict(dedupe_key) do update set
+           priority = min(jobs.priority, excluded.priority),
+           run_at = min(jobs.run_at, excluded.run_at),
+           attempts = case when jobs.attempts >= jobs.max_attempts then 0 else jobs.attempts end`,
+      )
+      .run(`activity-profile:${kind}:${id}`, JSON.stringify({ kind, id })),
+  );
+}
