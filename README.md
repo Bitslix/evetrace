@@ -134,6 +134,7 @@ cp .env.example .env
 | `NODE_ENV`                     |          | `development`             | `production` also turns on discovery of newly created characters   |
 | `WORKER_CONCURRENCY`           |          | `8`                       | Jobs running at the same time                                      |
 | `WORKER_RESERVED_SLOTS`        |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits   |
+| `WORKER_COMPUTE_THREADS`       |          | `2`                       | Threads for heavy reads (activity profiles, alt scoring); `0` = inline |
 | `ESI_MAX_INFLIGHT`             |          | `20`                      | ESI requests in flight across all jobs                             |
 | `ESI_BASE_URL`                 |          | `https://esi.evetech.net` | ESI endpoint                                                       |
 | `ESI_COMPATIBILITY_DATE`       |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                          |
