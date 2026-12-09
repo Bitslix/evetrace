@@ -1,3 +1,4 @@
+import { computePool } from "../compute/pool";
 import { ensureEntities } from "../lib/entities";
 import { esiReady } from "../lib/gate";
 import { kvGet, kvSet } from "../lib/kv";
@@ -152,35 +153,42 @@ export const buildStats = defineJob({
   concurrency: 1,
   schedule: "20 */4 * * *",
   async run(_p, { db, log }) {
-    const one = <T>(sql: string) => db.$client.prepare(sql).get() as T;
-    const n = (sql: string) => one<{ n: number }>(`select (${sql}) n`).n ?? 0;
+    // Full counts over the biggest tables take ~25 s together: on a compute thread, one by one, so
+    // the worker's loop keeps claiming jobs meanwhile.
+    const pool = computePool(db);
+    const one = async <T>(sql: string) => (await pool.all<T>(sql))[0] as T;
+    const n = async (sql: string) => (await one<{ n: number }>(`select (${sql}) n`)).n ?? 0;
     const stats = {
       generatedAt: new Date().toISOString(),
-      characters: n("select count(*) from characters"),
-      charactersNamed: n("select count(*) from characters where name is not null"),
-      charactersBiomassed: n("select count(*) from characters where is_biomassed = 1"),
-      charactersInAlliances: n("select count(*) from characters where alliance_id is not null"),
-      charactersInFactionWarfare: n("select count(*) from characters where faction_id is not null"),
-      historyPending: n("select count(*) from characters where history_stale = 1"),
-      corporations: n("select count(*) from corporations"),
-      playerCorporations: n("select count(*) from corporations where is_npc = 0"),
-      npcCorporations: n("select count(*) from corporations where is_npc = 1"),
-      closedCorporations: n("select count(*) from corporations where is_closed = 1"),
-      alliedCorporations: n("select count(*) from corporations where is_npc = 0 and alliance_id is not null"),
-      activeCorporations: n("select count(*) from corporations where is_npc = 0 and activity > 0"),
-      alliances: n("select count(*) from alliances"),
-      populatedAlliances: n("select count(*) from alliances where corp_count > 0"),
-      killmails: n("select count(*) from killmails"),
-      killmailParticipants: n("select count(*) from killmail_participants"),
-      historyRows: n("select count(*) from char_corp_history"),
-      changesLast24h: n(`select count(*) from entity_changes where detected_at > unixepoch() - 86400`),
-      avgPlayerCorpMembers: one<{ v: number | null }>(
-        `select avg(coalesce(member_count_esi, member_count_tracked)) v from corporations where is_npc = 0 and is_closed = 0`,
+      characters: await n("select count(*) from characters"),
+      charactersNamed: await n("select count(*) from characters where name is not null"),
+      charactersBiomassed: await n("select count(*) from characters where is_biomassed = 1"),
+      charactersInAlliances: await n("select count(*) from characters where alliance_id is not null"),
+      charactersInFactionWarfare: await n("select count(*) from characters where faction_id is not null"),
+      historyPending: await n("select count(*) from characters where history_stale = 1"),
+      corporations: await n("select count(*) from corporations"),
+      playerCorporations: await n("select count(*) from corporations where is_npc = 0"),
+      npcCorporations: await n("select count(*) from corporations where is_npc = 1"),
+      closedCorporations: await n("select count(*) from corporations where is_closed = 1"),
+      alliedCorporations: await n(
+        "select count(*) from corporations where is_npc = 0 and alliance_id is not null",
+      ),
+      activeCorporations: await n("select count(*) from corporations where is_npc = 0 and activity > 0"),
+      alliances: await n("select count(*) from alliances"),
+      populatedAlliances: await n("select count(*) from alliances where corp_count > 0"),
+      killmails: await n("select count(*) from killmails"),
+      killmailParticipants: await n("select count(*) from killmail_participants"),
+      historyRows: await n("select count(*) from char_corp_history"),
+      changesLast24h: await n(`select count(*) from entity_changes where detected_at > unixepoch() - 86400`),
+      avgPlayerCorpMembers: (
+        await one<{ v: number | null }>(
+          `select avg(coalesce(member_count_esi, member_count_tracked)) v from corporations where is_npc = 0 and is_closed = 0`,
+        )
       ).v,
-      largestCorporation: one(
+      largestCorporation: await one(
         `select id, name, ${members} members from corporations where is_npc = 0 order by ${members} desc limit 1`,
       ),
-      largestAlliance: one(
+      largestAlliance: await one(
         `select id, name, member_count members from alliances order by member_count desc limit 1`,
       ),
     };

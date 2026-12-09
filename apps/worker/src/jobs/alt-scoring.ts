@@ -49,13 +49,12 @@ export const altScorings = defineJob({
   concurrency: 1,
   schedule: "45 */12 * * *",
   async run(_p, { db, queue, log }) {
-    const rows = db.$client
-      .prepare(
-        `select corporation_id id from characters
-         where is_biomassed = 0 and name is not null and corporation_id is not null
-         group by corporation_id having count(*) >= ? order by count(*) desc`,
-      )
-      .all(PRECOMPUTE_MIN_MEMBERS) as { id: number }[];
+    const rows = await computePool(db).all<{ id: number }>(
+      `select corporation_id id from characters
+       where is_biomassed = 0 and name is not null and corporation_id is not null
+       group by corporation_id having count(*) >= ? order by count(*) desc`,
+      PRECOMPUTE_MIN_MEMBERS,
+    );
     queue.enqueueMany(
       "alt-scoring",
       rows.map(({ id }) => ({

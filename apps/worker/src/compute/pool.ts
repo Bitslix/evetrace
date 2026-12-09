@@ -15,7 +15,8 @@ interface Slot {
 }
 
 /**
- * Runs the heavy read-only computations (activity profiles, alt scoring) on threads of their own.
+ * Runs the heavy read-only computations (activity profiles, alt scoring, big scans) on threads of
+ * their own.
  * better-sqlite3 is synchronous: on the main thread a 12 s profile stopped the worker from claiming
  * anything else, so a visitor's alt scoring waited behind the 6-hourly round of profiles.
  *
@@ -46,6 +47,11 @@ export class ComputePool {
       this.queue.push({ id: this.nextId++, task, resolve: resolve as (v: unknown) => void, reject });
       this.dispatch();
     });
+  }
+
+  /** A read-only query on a compute thread (the connection there cannot write). */
+  async all<T>(sql: string, ...params: unknown[]): Promise<T[]> {
+    return (await this.run({ task: "read", sql, params })) as T[];
   }
 
   /** Waits for nothing: running tasks fail, their jobs run again after the lease. */

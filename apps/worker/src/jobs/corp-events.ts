@@ -1,5 +1,6 @@
 import { detectMassMoves, massMoveThreshold, type Transition } from "@evetrace/analysis";
 import { DOOMHEIM_CORP_ID, isNpcCorp } from "@evetrace/shared";
+import { computePool } from "../compute/pool";
 import { kvGet, kvSet } from "../lib/kv";
 import { nowSec } from "../lib/util";
 import { defineJob } from "./types";
@@ -27,16 +28,17 @@ export const detectCorpEvents = defineJob({
     const since = full ? 0 : nowSec() - INCREMENTAL_DAYS * 86_400;
 
     // Each stint's end paired with the character's next corporation.
-    const transitions = c
-      .prepare(
-        `select character_id characterId, corporation_id fromCorpId, next_corp toCorpId, end_date at from (
-           select character_id, corporation_id, end_date,
-                  lead(corporation_id) over (partition by character_id order by record_id) next_corp
-           from char_corp_history
-           where character_id in (select character_id from char_corp_history where end_date >= ?)
-         ) where end_date >= ? and next_corp is not null`,
-      )
-      .all(since, since) as Transition[];
+    // Read on a compute thread: a window over the whole history (seconds) must not stall the loop.
+    const transitions = await computePool(db).all<Transition>(
+      `select character_id characterId, corporation_id fromCorpId, next_corp toCorpId, end_date at from (
+         select character_id, corporation_id, end_date,
+                lead(corporation_id) over (partition by character_id order by record_id) next_corp
+         from char_corp_history
+         where character_id in (select character_id from char_corp_history where end_date >= ?)
+       ) where end_date >= ? and next_corp is not null`,
+      since,
+      since,
+    );
 
     // Corp size at the event, counted over the same tracked characters the moves come from:
     // before an exodus starts (movers still inside) / after a mass join ends (joiners inside).
