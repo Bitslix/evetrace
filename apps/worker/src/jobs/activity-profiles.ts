@@ -42,19 +42,18 @@ export const activityProfiles = defineJob({
   concurrency: 1,
   schedule: "15 */6 * * *",
   async run(_p, { db, queue, log }) {
-    const c = db.$client;
     const items: {
       payload: { kind: GroupKind; id: number };
       opts: { dedupeKey: string; priority: number };
     }[] = [];
     for (const kind of ["alliance", "corporation"] as const) {
       const col = ACTIVITY_COLUMN[kind];
-      const rows = c
-        .prepare(
-          `select ${col} id from killmail_participants where ${col} is not null
-           group by ${col} having count(*) >= ? order by count(*) desc`,
-        )
-        .all(ACTIVITY_PRECOMPUTE_MIN_ROWS) as { id: number }[];
+      // A scan of every participant row (~20 s): on a compute thread, not on the worker's loop.
+      const rows = await computePool(db).all<{ id: number }>(
+        `select ${col} id from killmail_participants where ${col} is not null
+         group by ${col} having count(*) >= ? order by count(*) desc`,
+        ACTIVITY_PRECOMPUTE_MIN_ROWS,
+      );
       for (const { id } of rows)
         items.push({
           payload: { kind, id },

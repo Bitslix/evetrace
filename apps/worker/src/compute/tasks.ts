@@ -19,11 +19,14 @@ import {
  */
 export type ComputeTask =
   | { task: "activity-profile"; kind: ActivityKind; id: number }
-  | { task: "alt-scoring"; kind: AltScoringKind; id: number };
+  | { task: "alt-scoring"; kind: AltScoringKind; id: number }
+  /** One read-only query: a full scan of a big table that would stall the loop for seconds. */
+  | { task: "read"; sql: string; params: unknown[] };
 
 export interface ComputeResults {
   "activity-profile": ActivityData;
   "alt-scoring": CharacterAlts | CorpAlts;
+  read: unknown[];
 }
 
 export type ComputeResult<T extends ComputeTask> = ComputeResults[T["task"]];
@@ -40,6 +43,8 @@ export async function runCompute(
       return buildActivityProfile(db, t.kind, t.id);
     case "alt-scoring":
       return altScores(db, t.kind, t.id);
+    case "read":
+      return db.all(t.sql, ...t.params);
   }
 }
 

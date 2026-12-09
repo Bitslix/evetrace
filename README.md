@@ -126,25 +126,25 @@ Copy the example file and edit it:
 cp .env.example .env
 ```
 
-| Variable                       | Required | Default                   | Purpose                                                            |
-| ------------------------------ | :------: | ------------------------- | ------------------------------------------------------------------ |
-| `USER_AGENT`                   |   yes    | –                         | Sent to every external service: app name, site and a contact       |
-| `SITE_URL`                     |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images    |
-| `DATABASE_URL`                 |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute           |
-| `NODE_ENV`                     |          | `development`             | `production` also turns on discovery of newly created characters   |
-| `WORKER_CONCURRENCY`           |          | `8`                       | Jobs running at the same time                                      |
-| `WORKER_RESERVED_SLOTS`        |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits   |
+| Variable                       | Required | Default                   | Purpose                                                                |
+| ------------------------------ | :------: | ------------------------- | ---------------------------------------------------------------------- |
+| `USER_AGENT`                   |   yes    | –                         | Sent to every external service: app name, site and a contact           |
+| `SITE_URL`                     |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images        |
+| `DATABASE_URL`                 |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute               |
+| `NODE_ENV`                     |          | `development`             | `production` also turns on discovery of newly created characters       |
+| `WORKER_CONCURRENCY`           |          | `8`                       | Jobs running at the same time                                          |
+| `WORKER_RESERVED_SLOTS`        |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits       |
 | `WORKER_COMPUTE_THREADS`       |          | `2`                       | Threads for heavy reads (activity profiles, alt scoring); `0` = inline |
-| `ESI_MAX_INFLIGHT`             |          | `20`                      | ESI requests in flight across all jobs                             |
-| `ESI_BASE_URL`                 |          | `https://esi.evetech.net` | ESI endpoint                                                       |
-| `ESI_COMPATIBILITY_DATE`       |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                          |
-| `WAR_BACKFILL_MIN_ID`          |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                             |
-| `WAR_SYNC_BUDGET`              |          | `900`                     | Wars fetched per `war-sync` run                                    |
-| `WAR_SYNC_DELAY_MS`            |          | `400`                     | Pause between war requests                                         |
-| `SKILL_ESTIMATE_MAX_KILLMAILS` |          | `1000`                    | Skill point floor: at most this many of a pilot's newest killmails |
-| `SQLITE_MMAP_MB`               |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                     |
-| `SLOW_QUERY_MS`                |          | –                         | The web app logs SQL statements slower than this                   |
-| `WEB_PORT`                     |          | `3000`                    | Docker Compose only: host port of the web container                |
+| `ESI_MAX_INFLIGHT`             |          | `20`                      | ESI requests in flight across all jobs                                 |
+| `ESI_BASE_URL`                 |          | `https://esi.evetech.net` | ESI endpoint                                                           |
+| `ESI_COMPATIBILITY_DATE`       |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                              |
+| `WAR_BACKFILL_MIN_ID`          |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                                 |
+| `WAR_SYNC_BUDGET`              |          | `900`                     | Wars fetched per `war-sync` run                                        |
+| `WAR_SYNC_DELAY_MS`            |          | `400`                     | Pause between war requests                                             |
+| `SKILL_ESTIMATE_MAX_KILLMAILS` |          | `1000`                    | Skill point floor: at most this many of a pilot's newest killmails     |
+| `SQLITE_MMAP_MB`               |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                         |
+| `SLOW_QUERY_MS`                |          | –                         | The web app logs SQL statements slower than this                       |
+| `WEB_PORT`                     |          | `3000`                    | Docker Compose only: host port of the web container                    |
 
 ### Run with Docker
 
