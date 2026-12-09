@@ -4,7 +4,10 @@ import {
   type AltFeatures,
   type AltScore,
   type CareerStint,
+  CROWD_FOLD_MAX,
+  type CrowdMember,
   careerOverlap,
+  crowdPlayers,
   isPlaceholderName,
   nameParts,
   nameSimilarity,
@@ -154,6 +157,8 @@ export function syncEventsMany(
     ...args,
   );
   const byMain = new Map<number, Map<number, Map<number, SyncEvent>>>();
+  /** The window each event's crowd was counted in, so it can be folded by player afterwards. */
+  const crowdWindow = new Map<SyncEvent, string>();
   for (const r of rows) {
     let byOther = byMain.get(r.main);
     if (!byOther) {
@@ -184,12 +189,62 @@ export function syncEventsMany(
     e.brief = Boolean(r.brief);
     // A move within minutes is measured against who else moved within those minutes: in a big corp
     // dozens join over two days, but two characters accepted in the same minute stand out.
-    e.crowd = Math.min(e.crowd, r.tight ? r.tcrowd : r.crowd);
+    const crowd = r.tight ? r.tcrowd : r.crowd;
+    if (crowd < e.crowd) {
+      e.crowd = crowd;
+      crowdWindow.set(e, `${r.corp}:${r.kind}:${r.at}:${r.tight ? TIGHT : WINDOW}`);
+    }
     evs.set(r.rid, e);
   }
+  foldCrowds(crowdWindow);
   return new Map(
     [...byMain].map(([main, byOther]) => [main, new Map([...byOther].map(([k, v]) => [k, [...v.values()]]))]),
   );
+}
+
+/**
+ * Counts each event's crowd in players instead of characters: a numbered set rolled the same day
+ * moving along counts once (see {@link crowdPlayers}). Only crowds of three to
+ * {@link CROWD_FOLD_MAX}: a pair needs no folding, a big intake is many players anyway.
+ */
+function foldCrowds(windows: Map<SyncEvent, string>): void {
+  const keys = new Set<string>();
+  for (const [e, key] of windows) if (e.crowd >= 3 && e.crowd <= CROWD_FOLD_MAX) keys.add(key);
+  if (keys.size === 0) return;
+  const crowds = new Map<string, number[]>();
+  for (const key of keys) {
+    const [corp, kind, at, win] = key.split(":");
+    const col = kind === "j" ? "start_date" : "end_date";
+    crowds.set(
+      key,
+      all<{ id: number }>(
+        `select distinct character_id id from char_corp_history
+         where corporation_id = ? and ${col} between ? and ?`,
+        Number(corp),
+        Number(at) - Number(win),
+        Number(at) + Number(win),
+      ).map((r) => r.id),
+    );
+  }
+  const ids = [...new Set([...crowds.values()].flat())];
+  const members = new Map<number, CrowdMember>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    for (const r of all<CrowdMember>(
+      `select id, name, birthday from characters where id in (${list(chunk)})`,
+      ...chunk,
+    ))
+      members.set(r.id, r);
+  }
+  const players = new Map<string, number>();
+  for (const [key, crowd] of crowds)
+    players.set(key, crowdPlayers(crowd.map((id) => members.get(id) ?? { id, name: null, birthday: null })));
+  for (const [e, key] of windows) {
+    const p = players.get(key);
+    if (p === undefined || p >= e.crowd) continue;
+    e.batched = e.crowd - Math.max(2, p);
+    e.crowd = Math.max(2, p);
+  }
 }
 
 /** Shared kills from the co-pilot table (pairs stored with char_a < char_b). */

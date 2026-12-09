@@ -14,8 +14,13 @@ export interface SyncEvent {
   join: boolean;
   /** Both left within the window. */
   leave: boolean;
-  /** Characters (incl. both) that joined/left this corp in the same window – discounts block moves. */
+  /**
+   * Players (incl. both) that joined/left this corp in the same window – discounts block moves. A
+   * numbered set of characters rolled together counts once; see {@link crowdPlayers}.
+   */
   crowd: number;
+  /** Characters of the crowd that were folded into one player each because they are one set. */
+  batched?: number;
   npc: boolean;
   /** Joined within minutes of each other (false: only within the 48 h window; unset: unknown). */
   joinTight?: boolean;
@@ -420,6 +425,57 @@ function creationGap(f: AltFeatures): { days: number; ids?: number } | null {
   return ids <= ID_HOUR ? { days: HOUR / 2, ids } : null;
 }
 
+/** A character in a move crowd, for {@link crowdPlayers}. */
+export interface CrowdMember {
+  id: number;
+  name: string | null;
+  /** Unix seconds. */
+  birthday: number | null;
+}
+
+/**
+ * Crowds larger than this are not folded: a big corp's intake is many players whatever the names,
+ * and the pair weight is negligible there either way.
+ */
+export const CROWD_FOLD_MAX = 40;
+
+/** Ids this close were created within about a day of each other. */
+const ID_DAY = 24 * ID_HOUR;
+
+/** Created within a day of each other, by birthday or, without one, by id. */
+function rolledTogether(a: CrowdMember, b: CrowdMember): boolean {
+  if (a.birthday !== null && b.birthday !== null) return Math.abs(a.birthday - b.birthday) <= DAY;
+  return a.id >= SEQUENTIAL_IDS && b.id >= SEQUENTIAL_IDS && Math.abs(a.id - b.id) <= ID_DAY;
+}
+
+/**
+ * How many players a crowd of characters that moved together stands for. A set of characters with
+ * numbered or near-identical names, created within a day of each other ("zyc001" … "zyc014"), is
+ * one player's and counts once: a multiboxer moving a dozen alts behind their main otherwise looks
+ * like a squad of fourteen friends, and the group discount hides exactly the pairing that matters.
+ * Characters with unrelated names each stay a player of their own, so a real squad keeps its discount.
+ */
+export function crowdPlayers(members: readonly CrowdMember[]): number {
+  const n = members.length;
+  if (n < 2 || n > CROWD_FOLD_MAX) return n;
+  const parent = members.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i] as number] as number;
+      i = parent[i] as number;
+    }
+    return i;
+  };
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++) {
+      const a = members[i] as CrowdMember;
+      const b = members[j] as CrowdMember;
+      if (!a.name || !b.name || find(i) === find(j) || !rolledTogether(a, b)) continue;
+      if (nameSimilarity(a.name, b.name).value >= 0.9) parent[find(i)] = find(j);
+    }
+  return new Set(members.map((_, i) => find(i))).size;
+}
+
 const fmtGap = (days: number) =>
   days < HOUR
     ? `${Math.max(1, Math.round(days * 1440))} minute${Math.round(days * 1440) > 1 ? "s" : ""}`
@@ -487,13 +543,14 @@ export function scoreAlt(f: AltFeatures): AltScore {
     const pts = SIGNAL_MAX.sync * group * ((s * s) / (s * s + 6));
     const joins = f.syncEvents.filter((e) => e.join).length;
     const leaves = f.syncEvents.filter((e) => e.leave).length;
+    const batched = Math.max(0, ...f.syncEvents.map((e) => e.batched ?? 0));
     if (pts >= 0.5)
       signals.push({
         key: "sync",
         label: "Synchronous corp moves",
         points: round(pts),
         max: SIGNAL_MAX.sync,
-        detail: `Joined ${joins}× and left ${leaves}× the same corp within 48 h, across ${corps} corporation${corps === 1 ? "" : "s"}${tight ? ` (${tight}× within minutes)` : ""}${typical > 3 ? `; usually ${typical} characters moved in the same window, so a group rather than a pair` : ""}`,
+        detail: `Joined ${joins}× and left ${leaves}× the same corp within 48 h, across ${corps} corporation${corps === 1 ? "" : "s"}${tight ? ` (${tight}× within minutes)` : ""}${typical > 3 ? `; usually ${typical} players moved in the same window, so a group rather than a pair` : ""}${batched ? `; ${batched + 1} of the characters moving along are one numbered set created the same day, counted as one player` : ""}`,
       });
   }
 
