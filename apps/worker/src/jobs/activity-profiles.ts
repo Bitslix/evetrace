@@ -1,9 +1,5 @@
-import {
-  ACTIVITY_COLUMN,
-  ACTIVITY_PRECOMPUTE_MIN_ROWS,
-  activityProfileKey,
-  buildActivityProfile,
-} from "@evetrace/analysis";
+import { ACTIVITY_COLUMN, ACTIVITY_PRECOMPUTE_MIN_ROWS, activityProfileKey } from "@evetrace/analysis";
+import { computePool } from "../compute/pool";
 import { kvSet } from "../lib/kv";
 import { nowSec } from "../lib/util";
 import { defineJob } from "./types";
@@ -26,13 +22,9 @@ export const activityProfile = defineJob<{ kind: GroupKind; id: number }>({
   leaseSeconds: 300,
   async run({ kind, id }, { db, log }) {
     if (!(kind in ACTIVITY_COLUMN) || !Number.isSafeInteger(id)) return log(`[activity-profile] bad payload`);
-    const c = db.$client;
     const started = performance.now();
-    const data = buildActivityProfile(
-      { all: (sql, ...params) => c.prepare(sql).all(...params) as never },
-      kind,
-      id,
-    );
+    // On a compute thread: up to ~15 s of synchronous reads must not stall the worker's loop.
+    const data = await computePool(db).run({ task: "activity-profile", kind, id });
     kvSet(db, activityProfileKey(kind, id), { at: nowSec(), data });
     log(
       `[activity-profile] ${kind} ${id}: ${data.totals.kills + data.totals.losses} killmails in ${Math.round(performance.now() - started)} ms`,

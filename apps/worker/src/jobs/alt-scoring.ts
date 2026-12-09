@@ -1,12 +1,6 @@
-import {
-  ALT_SCORING_REFRESH_S,
-  type AltScoringKind,
-  altScoring,
-  altScoringKey,
-  type CharacterAlts,
-  type CorpAlts,
-} from "@evetrace/analysis";
-import { kvGet, kvSet } from "../lib/kv";
+import { type AltScoringKind, altScoringKey } from "@evetrace/analysis";
+import { computePool } from "../compute/pool";
+import { kvSet } from "../lib/kv";
 import { nowSec } from "../lib/util";
 import { defineJob } from "./types";
 
@@ -14,7 +8,7 @@ import { defineJob } from "./types";
  * Possible alts of a character (with the chains one step further) or the alt clusters among a
  * corporation's current members, stored in kv_cache for the web app. Seconds of synchronous
  * SQLite reads for an active character or a big corporation: on a page visit that held up the
- * web server for every visitor. Enqueued by the web app when a visitor opens the tab and the
+ * web server for every visitor, so they run on a compute thread here. Enqueued by the web app when a visitor opens the tab and the
  * stored result is missing or old.
  */
 export const altScoringJob = defineJob<{ kind: AltScoringKind; id: number }>({
@@ -25,30 +19,19 @@ export const altScoringJob = defineJob<{ kind: AltScoringKind; id: number }>({
   async run({ kind, id }, { db, log }) {
     if ((kind !== "character" && kind !== "corporation") || !Number.isSafeInteger(id))
       return log(`[alt-scoring] bad payload`);
-    const c = db.$client;
-    const scoring = altScoring({ all: (sql, ...params) => c.prepare(sql).all(...params) as never });
     const started = performance.now();
-    if (kind === "corporation") {
-      const data: CorpAlts = scoring.corpAltClusters(id);
-      kvSet(db, altScoringKey(kind, id), { at: nowSec(), data });
-      return log(
-        `[alt-scoring] corporation ${id}: ${data.clusters.length} clusters among ${data.analysed} in ${Math.round(performance.now() - started)} ms`,
-      );
-    }
-    const candidates = scoring.altCandidates(id);
-    // The chains need the candidates' own lists: a fresh stored one is used as it is.
-    const fresh = nowSec() - ALT_SCORING_REFRESH_S;
-    const linked = candidates.length
-      ? await scoring.linkedAlts(id, candidates, (other) => {
-          const stored = kvGet<{ at: number; data: CharacterAlts }>(db, altScoringKey("character", other));
-          return stored && stored.at > fresh ? stored.data.candidates : scoring.altCandidates(other);
-        })
-      : [];
-    const data: CharacterAlts = { candidates, linked };
+    // On a compute thread: seconds of synchronous reads must not stall the worker's loop.
+    const data = await computePool(db).run({ task: "alt-scoring", kind, id });
     kvSet(db, altScoringKey(kind, id), { at: nowSec(), data });
-    log(
-      `[alt-scoring] character ${id}: ${candidates.length} candidates, ${linked.length} linked in ${Math.round(performance.now() - started)} ms`,
-    );
+    const ms = Math.round(performance.now() - started);
+    if ("clusters" in data)
+      log(
+        `[alt-scoring] corporation ${id}: ${data.clusters.length} clusters among ${data.analysed} in ${ms} ms`,
+      );
+    else
+      log(
+        `[alt-scoring] character ${id}: ${data.candidates.length} candidates, ${data.linked.length} linked in ${ms} ms`,
+      );
   },
 });
 
