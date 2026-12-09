@@ -1,7 +1,7 @@
 "use client";
 
 import { LoaderCircleIcon, SearchIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { EntityLink } from "@/components/entity/entity-link";
 import { SecStatus } from "@/components/sec-status";
@@ -30,19 +30,18 @@ function keyOf(kind: MemberListKind, q: string): string {
 /**
  * Member lists with endless scroll via /api/v2/corporation/[id]/members: the next 100 load while
  * the end of the table is still a screen away. The name filter is applied by the server, so it
- * also finds members on pages not loaded yet.
+ * also finds members on pages not loaded yet. The first page is fetched when the list mounts, i.e.
+ * when the Members tab is opened: for a big corporation it sorts thousands of members.
  */
 export function MemberList({
   corpId,
   lists,
   initialList,
-  initialRows,
   counts,
 }: {
   corpId: number;
   lists: MemberListKind[];
   initialList: MemberListKind;
-  initialRows: MemberRow[];
   counts: Partial<Record<MemberListKind, number>>;
 }) {
   const [list, setList] = useState(initialList);
@@ -51,11 +50,9 @@ export function MemberList({
   const [term, setTerm] = useState("");
   const typing = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Everything below is kept per list and filter, so switching back shows what was loaded.
-  const [rows, setRows] = useState<Record<string, MemberRow[]>>({ [initialList]: initialRows });
-  const [pages, setPages] = useState<Record<string, number>>({ [initialList]: 1 });
-  const [done, setDone] = useState<Record<string, boolean>>({
-    [initialList]: initialRows.length < PAGE_SIZE,
-  });
+  const [rows, setRows] = useState<Record<string, MemberRow[]>>({});
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const [done, setDone] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +75,11 @@ export function MemberList({
       setLoading((l) => ({ ...l, [k]: false }));
     }
   }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the first list, once on mount.
+  useEffect(() => {
+    void load(initialList, "", 1);
+  }, []);
 
   function show(kind: MemberListKind, q: string) {
     setList(kind);

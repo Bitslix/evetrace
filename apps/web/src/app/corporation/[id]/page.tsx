@@ -27,7 +27,6 @@ import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   type CorporationPage,
   type CorporationRecruits,
-  getCorporationMembers,
   getCorporationPage,
   getCorporationRecruits,
   type MemberListKind,
@@ -97,27 +96,22 @@ async function CorporationView({ params }: { params: PageProps<"/corporation/[id
     ? ["joined", "departed"]
     : ["current", "joined", "departed"];
   const { info } = data;
-  const [initialRows, membershipAll, membershipYear, flowsYear, events, recruits, wars, forumAds] =
-    await Promise.all([
-      getCorporationMembers(id, lists[0], 1),
-      getCorporationMembership(id, null),
-      getCorporationMembership(id, 1),
-      getCorporationFlows(id, 365),
-      getCorporationEvents(id),
-      getCorporationRecruits(id),
-      getCorpWars(id),
-      getCorpForumAds(
-        { id, name: info.name, ticker: info.ticker },
-        info.alliance_id ? { id: info.alliance_id, name: info.alli_name, ticker: info.alli_ticker } : null,
-      ),
-    ]);
+  const [membershipYear, flowsYear, events, recruits, wars, forumAds] = await Promise.all([
+    getCorporationMembership(id, 1),
+    getCorporationFlows(id, 365),
+    getCorporationEvents(id),
+    getCorporationRecruits(id),
+    getCorpWars(id),
+    getCorpForumAds(
+      { id, name: info.name, ticker: info.ticker },
+      info.alliance_id ? { id: info.alliance_id, name: info.alli_name, ticker: info.alli_ticker } : null,
+    ),
+  ]);
   return (
     <CorporationDetails
       data={data}
       lists={lists}
-      initialRows={initialRows}
       insights={{
-        membershipAll,
         membershipYear,
         flowsYear,
         events,
@@ -130,7 +124,6 @@ async function CorporationView({ params }: { params: PageProps<"/corporation/[id
 }
 
 interface Insights {
-  membershipAll: MembershipData;
   membershipYear: MembershipData;
   flowsYear: FlowData;
   events: CorpTimelineEvent[];
@@ -142,12 +135,10 @@ interface Insights {
 function CorporationDetails({
   data,
   lists,
-  initialRows,
   insights,
 }: {
   data: CorporationPage;
   lists: MemberListKind[];
-  initialRows: Awaited<ReturnType<typeof getCorporationMembers>>;
   insights: Insights;
 }) {
   const { info, allianceHistory, changes, flow, counts } = data;
@@ -276,7 +267,7 @@ function CorporationDetails({
             </CardHeader>
             <CardContent>
               <MembershipChart
-                all={insights.membershipAll}
+                allUrl={`/api/v2/corporation/${info.id}/membership`}
                 year={insights.membershipYear}
                 wars={insights.wars.periods.map((p) => ({
                   start: p.start,
@@ -413,13 +404,7 @@ function CorporationDetails({
         <DossierPanel value="members" label="Members">
           <Card className="py-0">
             <CardContent className="px-0">
-              <MemberList
-                corpId={info.id}
-                lists={lists}
-                initialList={lists[0]}
-                initialRows={initialRows}
-                counts={counts}
-              />
+              <MemberList corpId={info.id} lists={lists} initialList={lists[0]} counts={counts} />
             </CardContent>
           </Card>
         </DossierPanel>

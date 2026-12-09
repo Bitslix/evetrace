@@ -1,7 +1,8 @@
 "use client";
 
 import type { MembershipPoint } from "@evetrace/analysis";
-import { useState } from "react";
+import { LoaderCircleIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -54,17 +55,20 @@ function warBuckets(points: { t: number }[], wars: WarBand[]) {
 
 /**
  * Members over time (reconstructed from histories) with the official daily count, and
- * joins (up) / leaves (down) per bucket underneath on its own axis.
+ * joins (up) / leaves (down) per bucket underneath on its own axis. Without `all`, the all-time
+ * series is fetched from `allUrl` when picked: a big corporation has hundreds of thousands of stints.
  */
 export function MembershipChart({
-  all,
+  all: allGiven,
+  allUrl,
   year,
   unit = "members",
   inLabel = "Joined",
   outLabel = "Left",
   wars = [],
 }: {
-  all: MembershipData;
+  all?: MembershipData;
+  allUrl?: string;
   year: MembershipData;
   unit?: string;
   inLabel?: string;
@@ -73,7 +77,28 @@ export function MembershipChart({
   wars?: WarBand[];
 }) {
   const [range, setRange] = useState<Range>("year");
-  const data = range === "all" ? all : year;
+  const [fetched, setFetched] = useState<MembershipData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const all = allGiven ?? fetched;
+
+  useEffect(() => {
+    if (range !== "all" || all || !allUrl) return;
+    let live = true;
+    setError(null);
+    fetch(allUrl)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = (await res.json()) as MembershipData;
+        if (live) setFetched(json);
+      })
+      .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [range, all, allUrl]);
+
+  const pending = range === "all" && !all;
+  const data = range === "all" && all ? all : year;
   const g = data.granularity;
   // Official counts are daily; attach each to its bucket (last value wins).
   const official = new Map<number, number>();
@@ -130,121 +155,150 @@ export function MembershipChart({
           <LegendItem color="color-mix(in oklab, var(--destructive) 35%, transparent)" label="At war" />
         )}
       </div>
-      <div className="h-56">
-        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 240 }}>
-          <AreaChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
-            <CartesianGrid vertical={false} stroke="var(--border)" />
-            <XAxis dataKey="t" {...axisProps} tickFormatter={(t: number) => fmtTick(t, g)} minTickGap={40} />
-            <YAxis {...axisProps} allowDecimals={false} width={48} />
-            {shade("a")}
-            <Tooltip
-              cursor={{ stroke: "var(--muted-foreground)", strokeWidth: 1 }}
-              content={({ active, payload }) => {
-                const p = payload?.[0]?.payload as (typeof rows)[number] | undefined;
-                if (!active || !p) return null;
-                return (
-                  <TooltipBox
-                    title={fmtBucket(p.t, g)}
-                    rows={[
-                      { color: SERIES.in, label: `Tracked ${unit}`, value: p.active.toLocaleString("en-US") },
-                      ...(p.official !== null
-                        ? [
-                            {
-                              color: SERIES.third,
-                              label: `Official ${unit}`,
-                              value: p.official.toLocaleString("en-US"),
-                            },
-                          ]
-                        : []),
-                      { label: inLabel, value: `+${p.joined}` },
-                      { label: outLabel, value: `−${p.left}` },
-                      ...warRow(p.t),
-                    ]}
+      {pending ? (
+        <p className="flex h-56 items-center justify-center gap-2 text-sm text-muted-foreground">
+          {error ? (
+            <span className="text-red-700 dark:text-red-400">Failed to load: {error}</span>
+          ) : (
+            <>
+              <LoaderCircleIcon className="size-4 animate-spin text-primary" />
+              Reading every employment record…
+            </>
+          )}
+        </p>
+      ) : (
+        <>
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 240 }}>
+              <AreaChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
+                <CartesianGrid vertical={false} stroke="var(--border)" />
+                <XAxis
+                  dataKey="t"
+                  {...axisProps}
+                  tickFormatter={(t: number) => fmtTick(t, g)}
+                  minTickGap={40}
+                />
+                <YAxis {...axisProps} allowDecimals={false} width={48} />
+                {shade("a")}
+                <Tooltip
+                  cursor={{ stroke: "var(--muted-foreground)", strokeWidth: 1 }}
+                  content={({ active, payload }) => {
+                    const p = payload?.[0]?.payload as (typeof rows)[number] | undefined;
+                    if (!active || !p) return null;
+                    return (
+                      <TooltipBox
+                        title={fmtBucket(p.t, g)}
+                        rows={[
+                          {
+                            color: SERIES.in,
+                            label: `Tracked ${unit}`,
+                            value: p.active.toLocaleString("en-US"),
+                          },
+                          ...(p.official !== null
+                            ? [
+                                {
+                                  color: SERIES.third,
+                                  label: `Official ${unit}`,
+                                  value: p.official.toLocaleString("en-US"),
+                                },
+                              ]
+                            : []),
+                          { label: inLabel, value: `+${p.joined}` },
+                          { label: outLabel, value: `−${p.left}` },
+                          ...warRow(p.t),
+                        ]}
+                      />
+                    );
+                  }}
+                />
+                <Area
+                  type="linear"
+                  dataKey="active"
+                  stroke={SERIES.in}
+                  strokeWidth={2}
+                  fill={SERIES.in}
+                  fillOpacity={0.12}
+                  isAnimationActive={false}
+                />
+                {hasOfficial && (
+                  <Line
+                    type="linear"
+                    dataKey="official"
+                    stroke={SERIES.third}
+                    strokeWidth={2}
+                    dot={false}
+                    connectNulls
+                    isAnimationActive={false}
                   />
-                );
-              }}
-            />
-            <Area
-              type="linear"
-              dataKey="active"
-              stroke={SERIES.in}
-              strokeWidth={2}
-              fill={SERIES.in}
-              fillOpacity={0.12}
-              isAnimationActive={false}
-            />
-            {hasOfficial && (
-              <Line
-                type="linear"
-                dataKey="official"
-                stroke={SERIES.third}
-                strokeWidth={2}
-                dot={false}
-                connectNulls
-                isAnimationActive={false}
-              />
-            )}
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="flex flex-wrap items-center gap-4">
-        <LegendItem color={SERIES.in} label={`${inLabel} per ${g}`} />
-        <LegendItem color={SERIES.out} label={`${outLabel} per ${g}`} />
-      </div>
-      <div className="h-40">
-        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 240 }}>
-          <BarChart
-            data={rows}
-            stackOffset="sign"
-            margin={{ top: 4, right: 8, bottom: 0, left: -8 }}
-            barCategoryGap={1}
-          >
-            <CartesianGrid vertical={false} stroke="var(--border)" />
-            <XAxis dataKey="t" {...axisProps} tickFormatter={(t: number) => fmtTick(t, g)} minTickGap={40} />
-            <YAxis
-              {...axisProps}
-              allowDecimals={false}
-              width={48}
-              tickFormatter={(v: number) => String(Math.abs(v))}
-            />
-            {shade("b")}
-            <ReferenceLine y={0} stroke="var(--border)" />
-            <Tooltip
-              cursor={{ fill: "var(--muted)", opacity: 0.6 }}
-              content={({ active, payload }) => {
-                const p = payload?.[0]?.payload as (typeof rows)[number] | undefined;
-                if (!active || !p) return null;
-                return (
-                  <TooltipBox
-                    title={fmtBucket(p.t, g)}
-                    rows={[
-                      { color: SERIES.in, label: inLabel, value: p.joined },
-                      { color: SERIES.out, label: outLabel, value: p.left },
-                      ...warRow(p.t),
-                    ]}
-                  />
-                );
-              }}
-            />
-            <Bar
-              dataKey="joined"
-              stackId="s"
-              fill={SERIES.in}
-              radius={[3, 3, 0, 0]}
-              maxBarSize={16}
-              isAnimationActive={false}
-            />
-            <Bar
-              dataKey="leftNeg"
-              stackId="s"
-              fill={SERIES.out}
-              radius={[3, 3, 0, 0]}
-              maxBarSize={16}
-              isAnimationActive={false}
-            />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+                )}
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <LegendItem color={SERIES.in} label={`${inLabel} per ${g}`} />
+            <LegendItem color={SERIES.out} label={`${outLabel} per ${g}`} />
+          </div>
+          <div className="h-40">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 240 }}>
+              <BarChart
+                data={rows}
+                stackOffset="sign"
+                margin={{ top: 4, right: 8, bottom: 0, left: -8 }}
+                barCategoryGap={1}
+              >
+                <CartesianGrid vertical={false} stroke="var(--border)" />
+                <XAxis
+                  dataKey="t"
+                  {...axisProps}
+                  tickFormatter={(t: number) => fmtTick(t, g)}
+                  minTickGap={40}
+                />
+                <YAxis
+                  {...axisProps}
+                  allowDecimals={false}
+                  width={48}
+                  tickFormatter={(v: number) => String(Math.abs(v))}
+                />
+                {shade("b")}
+                <ReferenceLine y={0} stroke="var(--border)" />
+                <Tooltip
+                  cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+                  content={({ active, payload }) => {
+                    const p = payload?.[0]?.payload as (typeof rows)[number] | undefined;
+                    if (!active || !p) return null;
+                    return (
+                      <TooltipBox
+                        title={fmtBucket(p.t, g)}
+                        rows={[
+                          { color: SERIES.in, label: inLabel, value: p.joined },
+                          { color: SERIES.out, label: outLabel, value: p.left },
+                          ...warRow(p.t),
+                        ]}
+                      />
+                    );
+                  }}
+                />
+                <Bar
+                  dataKey="joined"
+                  stackId="s"
+                  fill={SERIES.in}
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={16}
+                  isAnimationActive={false}
+                />
+                <Bar
+                  dataKey="leftNeg"
+                  stackId="s"
+                  fill={SERIES.out}
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={16}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
     </div>
   );
 }
