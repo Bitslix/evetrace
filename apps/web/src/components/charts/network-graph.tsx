@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
-import type { Network, NetworkNode } from "@/lib/data/network";
+import type { Network, NetworkEdge, NetworkNode } from "@/lib/data/network";
 import { LegendItem, SERIES } from "./chart-bits";
 
 const ROLE_COLOR: Record<NetworkNode["role"], string> = {
@@ -13,12 +13,21 @@ const ROLE_COLOR: Record<NetworkNode["role"], string> = {
   alt: SERIES.out,
   copilot: SERIES.in,
   both: SERIES.third,
+  linked: "var(--series-5)",
 };
 const ROLE_LABEL: Record<NetworkNode["role"], string> = {
   main: "This character",
   alt: "Possible alt",
   copilot: "Flies with",
   both: "Alt & flies with",
+  linked: "Possible alt via a candidate",
+};
+
+/** Dash patterns: an alt signal dashed, one through a candidate dotted, shared killmails solid. */
+const DASH: Record<NetworkEdge["kind"], string | undefined> = {
+  alt: "5 4",
+  chain: "1.5 3.5",
+  copilot: undefined,
 };
 
 interface Pos {
@@ -58,7 +67,7 @@ function layout(net: Network, w: number, h: number): Map<number, Pos> {
   // Stronger alt evidence / more shared killmails → a shorter edge.
   const springs = net.edges.map((e) => ({
     ...e,
-    len: L * (e.kind === "alt" ? 1 - Math.min(0.5, e.weight / 200) : 1.1 - Math.min(0.4, e.weight / 50)),
+    len: L * (e.kind === "copilot" ? 1.1 - Math.min(0.4, e.weight / 50) : 1 - Math.min(0.5, e.weight / 200)),
   }));
   // Pull towards the middle, harder vertically: the box is wider than tall.
   const gx = 0.01;
@@ -227,13 +236,14 @@ export function NetworkGraph({ data }: { data: Network }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-4">
-        {(["main", "alt", "copilot", "both"] as const)
+        {(["main", "alt", "linked", "copilot", "both"] as const)
           .filter((r) => roles.includes(r))
           .map((r) => (
             <LegendItem key={r} color={ROLE_COLOR[r]} label={ROLE_LABEL[r]} />
           ))}
         <span className="text-xs text-muted-foreground">
-          · dashed = alt signal, solid = shared killmails · drag a portrait to move it
+          · dashed = alt signal{roles.includes("linked") ? ", dotted = alt signal of a candidate" : ""}, solid
+          = shared killmails · drag a portrait to move it
         </span>
         {dragged.size > 0 && (
           <Button
@@ -269,10 +279,15 @@ export function NetworkGraph({ data }: { data: Network }) {
                   y1={a.y}
                   x2={b.x}
                   y2={b.y}
-                  stroke={e.kind === "alt" ? SERIES.out : SERIES.in}
-                  strokeWidth={e.kind === "alt" ? 1.5 : 1 + (e.weight / maxCopilot) * 3}
-                  strokeDasharray={e.kind === "alt" ? "5 4" : undefined}
-                  strokeOpacity={dim ? 0.08 : e.kind === "alt" ? 0.85 : 0.5}
+                  stroke={
+                    e.kind === "copilot" ? SERIES.in : e.kind === "chain" ? ROLE_COLOR.linked : SERIES.out
+                  }
+                  strokeWidth={
+                    e.kind === "copilot" ? 1 + (e.weight / maxCopilot) * 3 : e.kind === "chain" ? 2 : 1.5
+                  }
+                  strokeLinecap={e.kind === "chain" ? "round" : undefined}
+                  strokeDasharray={DASH[e.kind]}
+                  strokeOpacity={dim ? 0.08 : e.kind === "copilot" ? 0.5 : 0.85}
                 />
               );
             })}
@@ -280,7 +295,12 @@ export function NetworkGraph({ data }: { data: Network }) {
           {data.nodes.map((n) => {
             const p = at(n.id);
             if (!p) return null;
-            const r = n.role === "main" ? 22 : 14 + Math.min(6, n.score / 15 + Math.sqrt(n.sharedKills));
+            const r =
+              n.role === "main"
+                ? 22
+                : n.role === "linked"
+                  ? 13 + Math.min(4, (n.via?.length ?? 1) - 1 + Math.sqrt(n.sharedKills))
+                  : 14 + Math.min(6, n.score / 15 + Math.sqrt(n.sharedKills));
             const dim = neighbours && !neighbours.has(n.id);
             return (
               // biome-ignore lint/a11y/useSemanticElements: SVG group acting as a link
@@ -303,7 +323,13 @@ export function NetworkGraph({ data }: { data: Network }) {
                 onClick={() => open(n.id)}
                 onKeyDown={(ev) => ev.key === "Enter" && router.push(`/character/${n.id}`)}
               >
-                <circle r={r + 2.5} fill="var(--card)" stroke={ROLE_COLOR[n.role]} strokeWidth={2.5} />
+                <circle
+                  r={r + 2.5}
+                  fill="var(--card)"
+                  stroke={ROLE_COLOR[n.role]}
+                  strokeWidth={2.5}
+                  strokeDasharray={n.role === "linked" ? "3 2.5" : undefined}
+                />
                 <clipPath id={`nc-${n.id}`}>
                   <circle r={r} />
                 </clipPath>
@@ -315,7 +341,10 @@ export function NetworkGraph({ data }: { data: Network }) {
                   height={r * 2}
                   clipPath={`url(#nc-${n.id})`}
                 />
-                {(n.role === "main" || hover === n.id || (n.role !== "copilot" && n.score >= 35)) && (
+                {(n.role === "main" ||
+                  n.role === "linked" ||
+                  hover === n.id ||
+                  (n.role !== "copilot" && n.score >= 35)) && (
                   <text
                     y={r + 15}
                     textAnchor="middle"
@@ -335,7 +364,18 @@ export function NetworkGraph({ data }: { data: Network }) {
           <div className="pointer-events-none absolute top-2 left-2 rounded-md border bg-popover px-3 py-2 text-xs">
             <div className="font-medium">{hovered.name ?? `#${hovered.id}`}</div>
             <div className="text-muted-foreground">{ROLE_LABEL[hovered.role]}</div>
-            {hovered.score > 0 && <div>Alt score: {hovered.score}</div>}
+            {hovered.role === "linked" ? (
+              <>
+                {hovered.via?.map((v) => (
+                  <div key={v.id}>
+                    via {v.name ?? `#${v.id}`}: {v.toMain} → {v.toLinked}
+                  </div>
+                ))}
+                <div className="text-muted-foreground">Direct score: {hovered.score}</div>
+              </>
+            ) : (
+              hovered.score > 0 && <div>Alt score: {hovered.score}</div>
+            )}
             {hovered.sharedKills > 0 && <div>Shared killmails: {hovered.sharedKills}</div>}
           </div>
         )}

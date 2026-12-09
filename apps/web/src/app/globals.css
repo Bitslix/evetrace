@@ -77,6 +77,8 @@
   --series-2: #f47230;
   --series-3: #00b894;
   --series-4: #f2a600;
+  /* series-5 = alt links through another candidate (network). */
+  --series-5: #8550d0;
   --seq-lo: #cce3fd;
   --seq-hi: #0e3d7e;
   /* Light: "sheet and biro" – white ground, black ink, one grey step for tiles, one accent. */
@@ -127,6 +129,7 @@
   --series-2: #e76624;
   --series-3: #00a888;
   --series-4: #d28e05;
+  --series-5: #a77cf0;
   /* dark mode: low values recede into the surface, high values get brighter */
   --seq-lo: #0f4a96;
   --seq-hi: #9dc8f7;

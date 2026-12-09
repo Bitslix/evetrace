@@ -1,21 +1,25 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
-import { getAltCandidates, sharedKills } from "./alts";
+import { getAltCandidates, getLinkedAlts, sharedKills } from "./alts";
 import { all } from "./db";
 
 export interface NetworkNode {
   id: number;
   name: string | null;
-  role: "main" | "alt" | "copilot" | "both";
-  /** alt score (0–100) */
+  /** linked: a possible alt of one of the main's candidates, not on its own signals with the main. */
+  role: "main" | "alt" | "copilot" | "both" | "linked";
+  /** alt score (0–100); for a linked node the score of its direct pair with the main */
   score: number;
+  /** For a linked node: the candidates it hangs on. */
+  via?: { id: number; name: string | null; toMain: number; toLinked: number }[];
   sharedKills: number;
 }
 
 export interface NetworkEdge {
   a: number;
   b: number;
-  kind: "alt" | "copilot";
+  /** chain: alt signal between a candidate and a linked node */
+  kind: "alt" | "copilot" | "chain";
   weight: number;
 }
 
@@ -33,9 +37,15 @@ export async function getCharacterNetwork(id: number): Promise<Network> {
   cacheLife("minutes");
   cacheTag(`character:${id}`);
 
-  const alts = (await getAltCandidates(id)).filter((a) => a.score >= 20).slice(0, 12);
+  const alts = (await getAltCandidates(id)).slice(0, 12);
   const shared = sharedKills(id, null, 15);
-  const ids = [...new Set([...alts.map((a) => a.id), ...shared.keys()])];
+  // Chains hang on the candidates shown; only those with at least one of them in the graph.
+  const shown = new Set(alts.map((a) => a.id));
+  const linked = (await getLinkedAlts(id))
+    .map((l) => ({ ...l, via: l.via.filter((v) => shown.has(v.id)) }))
+    .filter((l) => l.via.length)
+    .slice(0, 8);
+  const ids = [...new Set([...alts.map((a) => a.id), ...linked.map((l) => l.id), ...shared.keys()])];
   const names = new Map(
     all<{ id: number; name: string | null; corpName: string | null }>(
       `select c.id, c.name, co.name corpName from characters c left join corporations co on co.id = c.corporation_id
@@ -50,17 +60,21 @@ export async function getCharacterNetwork(id: number): Promise<Network> {
   ];
   for (const cid of ids) {
     const alt = alts.find((a) => a.id === cid);
+    const link = linked.find((l) => l.id === cid);
     const k = shared.get(cid) ?? 0;
     nodes.push({
       id: cid,
       name: names.get(cid)?.name ?? null,
-      role: alt && k ? "both" : alt ? "alt" : "copilot",
-      score: alt?.score ?? 0,
+      role: alt && k ? "both" : alt ? "alt" : link ? "linked" : "copilot",
+      score: alt?.score ?? link?.direct ?? 0,
       sharedKills: k,
+      ...(link && !alt ? { via: link.via } : {}),
     });
   }
   const edges: NetworkEdge[] = [];
   for (const a of alts) edges.push({ a: id, b: a.id, kind: "alt", weight: a.score });
+  for (const l of linked)
+    for (const v of l.via) edges.push({ a: v.id, b: l.id, kind: "chain", weight: v.toLinked });
   for (const [cid, k] of shared) edges.push({ a: id, b: cid, kind: "copilot", weight: k });
   // Links between the other nodes (they also fly together).
   if (ids.length > 1)
