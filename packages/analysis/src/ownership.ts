@@ -1,12 +1,19 @@
-import { cosineSimilarity } from "./activity";
+import { cosineSimilarity, estimateTimezone } from "./activity";
 
 const DAY = 86_400;
 /** No killmail for this long counts as dormant. */
 export const DORMANT_SECONDS = 365 * DAY;
 /** Both sides of a pivot need this many killmails before their active hours are compared. */
 const MIN_KILLMAILS_PER_SIDE = 10;
+/**
+ * …spread over this many days: one fleet night says nothing about someone's timezone, however
+ * many killmails it produced.
+ */
+const MIN_ACTIVE_DAYS_PER_SIDE = 5;
 /** Below this cosine similarity the active hours before and after count as different. */
 const TIMEZONE_SHIFT_BELOW = 0.6;
+/** …and the centre of activity must move at least this many hours (19:00 → 21:00 is the same player). */
+const MIN_PEAK_SHIFT_HOURS = 4;
 /** A new player corp joined this soon after a listing fits a new owner moving the character. */
 const CORP_AFTER_LISTING = 60 * DAY;
 
@@ -37,15 +44,21 @@ export interface OwnershipAssessment {
   signals: OwnershipSignal[];
 }
 
+/**
+ * Active hours by UTC hour of day, each (day, hour) counted once: a roam with thirty kills in one
+ * hour is one active hour, not thirty votes for that hour.
+ */
 const hours = (times: number[]) => {
   const h = new Array<number>(24).fill(0);
-  for (const t of times) {
-    const i = Math.floor((t % DAY) / 3600);
+  for (const slot of new Set(times.map((t) => Math.floor(t / 3600)))) {
+    const i = slot % 24;
     h[i] = (h[i] ?? 0) + 1;
   }
   return h;
 };
-const peak = (h: number[]) => h.indexOf(Math.max(...h));
+const activeDays = (times: number[]) => new Set(times.map((t) => Math.floor(t / DAY))).size;
+/** Hours between two times of day, the short way round the clock. */
+const clockDistance = (a: number, b: number) => Math.min(Math.abs(a - b), 24 - Math.abs(a - b));
 const hh = (n: number) => `${String(n).padStart(2, "0")}:00`;
 const years = (s: number) => {
   const y = s / (365 * DAY);
@@ -109,17 +122,29 @@ export function assessOwnership(input: OwnershipInput): OwnershipAssessment {
   if (pivot !== null) {
     const before = kills.filter((t) => t < pivot);
     const after = kills.filter((t) => t >= pivot);
-    if (before.length >= MIN_KILLMAILS_PER_SIDE && after.length >= MIN_KILLMAILS_PER_SIDE) {
+    const [daysBefore, daysAfter] = [activeDays(before), activeDays(after)];
+    if (
+      before.length >= MIN_KILLMAILS_PER_SIDE &&
+      after.length >= MIN_KILLMAILS_PER_SIDE &&
+      daysBefore >= MIN_ACTIVE_DAYS_PER_SIDE &&
+      daysAfter >= MIN_ACTIVE_DAYS_PER_SIDE
+    ) {
       const [a, b] = [hours(before), hours(after)];
       const similarity = cosineSimilarity(a, b);
-      if (similarity < TIMEZONE_SHIFT_BELOW)
+      const [tzA, tzB] = [estimateTimezone(a), estimateTimezone(b)];
+      if (
+        tzA &&
+        tzB &&
+        similarity < TIMEZONE_SHIFT_BELOW &&
+        clockDistance(tzA.peakHourUtc, tzB.peakHourUtc) >= MIN_PEAK_SHIFT_HOURS
+      )
         signals.push({
           key: "timezone",
           strength: "supporting",
           label: "Active hours changed",
-          detail: `Killmails peaked around ${hh(peak(a))} UTC before ${ymd(pivot)} and around ${hh(peak(b))} UTC after (${Math.round(
-            similarity * 100,
-          )}% alike, ${before.length} vs ${after.length} killmails).`,
+          detail: `Activity centred around ${hh(tzA.peakHourUtc)} UTC (${tzA.label}) before ${ymd(pivot)} and around ${hh(
+            tzB.peakHourUtc,
+          )} UTC (${tzB.label}) after (${Math.round(similarity * 100)}% alike, ${daysBefore} vs ${daysAfter} active days).`,
           at: pivot,
         });
     }

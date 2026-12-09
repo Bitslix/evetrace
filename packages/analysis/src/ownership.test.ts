@@ -52,4 +52,38 @@ describe("assessOwnership", () => {
     expect(shifted.verdict).toBe("possible");
     expect(shifted.pivot).toBe(kms(back, 1, 4)[0]);
   });
+
+  it("one fleet night after the break is no timezone change", () => {
+    const back = T0 + 3000 * DAY;
+    // 23 killmails between 22:00 and 05:00 of one night, after years of evening play.
+    const night = Array.from({ length: 23 }, (_, i) => back - (back % DAY) + 22 * 3600 + i * 1000);
+    const r = assessOwnership({ listings: [], killTimes: [...kms(T0, 35, 19), ...night], corpJoins: [] });
+    expect(r.verdict).toBe("none");
+    expect(r.signals).toEqual([]);
+  });
+
+  it("a shift of two hours is the same player", () => {
+    const back = T0 + 600 * DAY;
+    const r = assessOwnership({
+      listings: [],
+      killTimes: [...kms(T0, 20, 19), ...kms(back, 20, 21)],
+      corpJoins: [],
+    });
+    expect(r.verdict).toBe("none");
+  });
+
+  it("a fleet burst counts as one active hour, not one vote per killmail", () => {
+    const back = T0 + 600 * DAY;
+    // After the break: mostly 03:00 on many days, plus one huge 19:00 fight.
+    const burst = Array.from(
+      { length: 60 },
+      (_, i) => back + 30 * DAY - ((back + 30 * DAY) % DAY) + 19 * 3600 + i * 30,
+    );
+    const r = assessOwnership({
+      listings: [],
+      killTimes: [...kms(T0, 20, 19), ...kms(back, 20, 3), ...burst],
+      corpJoins: [],
+    });
+    expect(r.signals.map((s) => s.key)).toContain("timezone");
+  });
 });
