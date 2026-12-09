@@ -135,9 +135,11 @@ export const buildToplists = defineJob({
   schedule: "10 */2 * * *",
   async run(_p, { db, log }) {
     const lists: Record<string, unknown[]> = {};
+    // ~4 s of reads in all: on a compute thread, list by list, so the worker's loop is not held up.
+    const pool = computePool(db);
     for (const [key, sql] of toplistQueries()) {
       try {
-        lists[key] = db.$client.prepare(sql).all();
+        lists[key] = await pool.all(sql);
       } catch (e) {
         log(`[build-toplists] ${key} failed: ${e instanceof Error ? e.message : e}`);
       }
