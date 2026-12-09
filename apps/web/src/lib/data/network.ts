@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
-import { getAltCandidates, getLinkedAlts, sharedKills } from "./alts";
+import { getCharacterAlts, sharedKills } from "./alts";
 import { all } from "./db";
 
 export interface NetworkNode {
@@ -32,16 +32,24 @@ export interface Network {
 
 const list = (ids: number[]) => ids.map(() => "?").join(",") || "null";
 
-export async function getCharacterNetwork(id: number): Promise<Network> {
+/**
+ * Alt candidates, co-pilots and opponents of a character as a graph. The alt part comes from the
+ * worker's stored scoring (see getCharacterAlts); `altsAt` is its time, so a fresh scoring gets a
+ * fresh graph. Without a stored scoring the alt part is empty.
+ */
+export async function getCharacterNetwork(id: number, altsAt: number | null): Promise<Network> {
   "use cache";
   cacheLife("minutes");
   cacheTag(`character:${id}`);
+  void altsAt;
 
-  const alts = (await getAltCandidates(id)).slice(0, 12);
+  const stored = getCharacterAlts(id, false);
+  const scored = stored.status === "ready" ? stored.data : { candidates: [], linked: [] };
+  const alts = scored.candidates.slice(0, 12);
   const shared = sharedKills(id, null, 15);
   // Chains hang on the candidates shown; only those with at least one of them in the graph.
   const shown = new Set(alts.map((a) => a.id));
-  const linked = (await getLinkedAlts(id))
+  const linked = scored.linked
     .map((l) => ({ ...l, via: l.via.filter((v) => shown.has(v.id)) }))
     .filter((l) => l.via.length)
     .slice(0, 8);

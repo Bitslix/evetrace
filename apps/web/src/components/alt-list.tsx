@@ -27,21 +27,28 @@ export function scoreBand(score: number, signals?: Signal[]): { label: string; c
   return LEVEL[altLevel(score)];
 }
 
+/** What the scores mean; shown above the list, and while it is being scored. */
+export function AltDisclaimer() {
+  return (
+    <div className="flex gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+      <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
+      <p>
+        Scores combine public signals – synchronous corp moves, time together in small corps, creation date,
+        shared killmails, being in the same place, active hours and similar or numbered names. They are{" "}
+        <strong>indications, not proof</strong>: friends who always move and fly together look the same. From{" "}
+        {ALT_MIN_SCORE} points a candidate is a moderate indication; from {ALT_WEAK_SCORE} a weak one, if it
+        rests on two independent kinds of evidence. Below that nothing is listed. Flying together, the same
+        place and similar hours count only as far as other evidence backs them, a similar name alone at most
+        30. Expand an entry to see why it was listed.
+      </p>
+    </div>
+  );
+}
+
 export function AltList({ mainId, candidates }: { mainId: number; candidates: AltCandidate[] }) {
   return (
     <div className="space-y-4">
-      <div className="flex gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-        <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
-        <p>
-          Scores combine public signals – synchronous corp moves, time together in small corps, creation date,
-          shared killmails, being in the same place, active hours and similar or numbered names. They are{" "}
-          <strong>indications, not proof</strong>: friends who always move and fly together look the same.
-          From {ALT_MIN_SCORE} points a candidate is a moderate indication; from {ALT_WEAK_SCORE} a weak one,
-          if it rests on two independent kinds of evidence. Below that nothing is listed. Flying together, the
-          same place and similar hours count only as far as other evidence backs them, a similar name alone at
-          most 30. Expand an entry to see why it was listed.
-        </p>
-      </div>
+      <AltDisclaimer />
       {candidates.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted-foreground">
           No candidates found. Signals get stronger as more histories and killmails are crawled.

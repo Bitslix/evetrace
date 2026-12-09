@@ -1,4 +1,5 @@
 import { activityProfile, activityProfiles } from "./activity-profiles";
+import { altScoringJob, altScorings } from "./alt-scoring";
 import { bazaarSync } from "./bazaar-sync";
 import { affiliationSweep, characterSweep, historySweep, refreshCharacterJob } from "./character-jobs";
 import { detectCorpEvents } from "./corp-events";
@@ -32,6 +33,7 @@ export const jobs: JobDefinition<any>[] = [
   killmailBackfill,
   zkillStats,
   activityProfile,
+  altScoringJob,
   // ingestion
   esiStatus,
   killmailFeed,
@@ -48,6 +50,7 @@ export const jobs: JobDefinition<any>[] = [
   buildToplists,
   buildStats,
   activityProfiles,
+  altScorings,
   detectCorpEvents,
   bazaarSync,
   recruitmentSync,

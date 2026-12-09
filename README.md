@@ -431,7 +431,7 @@ pnpm worker backup <file>              # consistent copy of the database, safe w
   kind (`/character/<corp-id>`) redirects to the right page.
 - **API v1** (EVE Who format, CORS `*`):
   `/api/{character|corplist|allilist|corpdeparted|corpjoined}/<id>[/page/<n>]`, `/autocomplete/<query>`.
-- **API v2**: `/api/v2/character/<id>/alts` (candidates with signals), `/api/v2/corporation/<id>/members`.
+- **API v2**: `/api/v2/character/<id>/alts` (candidates with signals; scored by the worker, so a first request may answer `202` with `"status": "pending"` and empty lists: ask again a few seconds later), `/api/v2/corporation/<id>/members`.
 
 ## Development
 
