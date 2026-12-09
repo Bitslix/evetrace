@@ -1,4 +1,5 @@
 export * from "./activity";
+export * from "./activity-profile";
 export * from "./alts";
 export * from "./corp-events";
 export * from "./history";

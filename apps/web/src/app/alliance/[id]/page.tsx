@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ActivityPanel } from "@/components/activity-panel";
 import { AllianceCorpTable as CorpTable } from "@/components/alliance-corp-table";
 import { ChangeLog } from "@/components/change-log";
 import { MembershipChart } from "@/components/charts/membership-chart";
 import { DossierPanel, DossierTabs } from "@/components/dossier-tabs";
 import { EntityHeader } from "@/components/entity/entity-header";
 import { EntityLink } from "@/components/entity/entity-link";
+import { LazyActivityPanel } from "@/components/lazy-activity-panel";
 import { EntityPageSkeleton } from "@/components/page-skeleton";
 import { PendingEntity } from "@/components/pending";
 import { SecStatus } from "@/components/sec-status";
@@ -17,8 +17,7 @@ import { TimeAgo } from "@/components/time-ago";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { type ActivityData, getActivity } from "@/lib/data/activity";
-import { type AlliancePage, getAlliancePage } from "@/lib/data/alliances";
+import { type AlliancePage, getAllianceCorps, getAlliancePage, type MemberCorp } from "@/lib/data/alliances";
 import { requestKillmailBackfill, requestRefresh } from "@/lib/data/db";
 import { getAllianceMembership, type MembershipData } from "@/lib/data/membership";
 import { getRefreshStatus } from "@/lib/data/queue";
@@ -68,30 +67,28 @@ async function AllianceView({ params }: { params: PageProps<"/alliance/[id]">["p
   }
   if (data.info.last_esi_update === null) requestRefresh("alliance", id);
   requestKillmailBackfill("alliance", id);
-  const [membershipAll, membershipYear, activity] = await Promise.all([
+  // Only the first page of current corporations: the rest, and the other lists, load in the browser.
+  const [membershipAll, membershipYear, corps] = await Promise.all([
     getAllianceMembership(id, null),
     getAllianceMembership(id, 1),
-    getActivity("alliance", id),
+    getAllianceCorps(id, "current", 1),
   ]);
   return (
-    <AllianceDetails
-      data={data}
-      membership={{ all: membershipAll, year: membershipYear }}
-      activity={activity}
-    />
+    <AllianceDetails data={data} membership={{ all: membershipAll, year: membershipYear }} corps={corps} />
   );
 }
 
 function AllianceDetails({
   data,
   membership,
-  activity,
+  corps,
 }: {
   data: AlliancePage;
   membership: { all: MembershipData; year: MembershipData };
-  activity: ActivityData;
+  /** First page of the current member corporations, largest first. */
+  corps: MemberCorp[];
 }) {
-  const { info, corps, joined, departed, changes } = data;
+  const { info, counts, changes } = data;
   const now = Math.floor(Date.now() / 1000);
   const largest = corps[0];
 
@@ -158,9 +155,9 @@ function AllianceDetails({
       <DossierTabs defaultValue="overview">
         <TabsList className="flex-wrap">
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="corps">Corporations ({corps.length})</TabsTrigger>
-          <TabsTrigger value="joined">Joined ({joined.length})</TabsTrigger>
-          <TabsTrigger value="departed">Departed ({departed.length})</TabsTrigger>
+          <TabsTrigger value="corps">Corporations ({fmtNum(counts.current)})</TabsTrigger>
+          <TabsTrigger value="joined">Joined ({fmtNum(counts.joined)})</TabsTrigger>
+          <TabsTrigger value="departed">Departed ({fmtNum(counts.departed)})</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="changes">Changes ({changes.length})</TabsTrigger>
         </TabsList>
@@ -176,16 +173,23 @@ function AllianceDetails({
           </Card>
         </DossierPanel>
         <DossierPanel value="activity" label="Activity">
-          <ActivityPanel data={activity} scope="group" zkill={{ kind: "alliance", id: info.id }} />
+          <LazyActivityPanel kind="alliance" id={info.id} />
         </DossierPanel>
         <DossierPanel value="corps" label="Corporations">
-          <CorpTable rows={corps} now={now} mode="current" total={info.member_count} />
+          <CorpTable
+            allianceId={info.id}
+            list="current"
+            count={counts.current}
+            initialRows={corps}
+            now={now}
+            total={info.member_count}
+          />
         </DossierPanel>
         <DossierPanel value="joined" label="Joined">
-          <CorpTable rows={joined} now={now} mode="history" />
+          <CorpTable allianceId={info.id} list="joined" count={counts.joined} now={now} />
         </DossierPanel>
         <DossierPanel value="departed" label="Departed">
-          <CorpTable rows={departed} now={now} mode="history" />
+          <CorpTable allianceId={info.id} list="departed" count={counts.departed} now={now} />
         </DossierPanel>
         <DossierPanel value="changes" label="Changes">
           <Card>

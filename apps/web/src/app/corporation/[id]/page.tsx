@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ActivityPanel } from "@/components/activity-panel";
 import { ChangeLog } from "@/components/change-log";
 import { FlowSankey } from "@/components/charts/flow-sankey";
 import { MembershipChart } from "@/components/charts/membership-chart";
@@ -13,6 +12,7 @@ import { CorpWarsPanel, WarBadge, warTabLabel } from "@/components/corp-wars";
 import { DossierPanel, DossierTabs } from "@/components/dossier-tabs";
 import { EntityHeader } from "@/components/entity/entity-header";
 import { EntityLink } from "@/components/entity/entity-link";
+import { LazyActivityPanel } from "@/components/lazy-activity-panel";
 import { MemberList } from "@/components/member-list";
 import { EntityPageSkeleton } from "@/components/page-skeleton";
 import { PendingEntity } from "@/components/pending";
@@ -24,7 +24,6 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { type ActivityData, getActivity } from "@/lib/data/activity";
 import {
   type CorporationPage,
   type CorporationRecruits,
@@ -98,32 +97,20 @@ async function CorporationView({ params }: { params: PageProps<"/corporation/[id
     ? ["joined", "departed"]
     : ["current", "joined", "departed"];
   const { info } = data;
-  const [
-    initialRows,
-    membershipAll,
-    membershipYear,
-    flowsYear,
-    flowsAll,
-    events,
-    activity,
-    recruits,
-    wars,
-    forumAds,
-  ] = await Promise.all([
-    getCorporationMembers(id, lists[0], 1),
-    getCorporationMembership(id, null),
-    getCorporationMembership(id, 1),
-    getCorporationFlows(id, 365),
-    getCorporationFlows(id, null),
-    getCorporationEvents(id),
-    getActivity("corporation", id),
-    getCorporationRecruits(id),
-    getCorpWars(id),
-    getCorpForumAds(
-      { id, name: info.name, ticker: info.ticker },
-      info.alliance_id ? { id: info.alliance_id, name: info.alli_name, ticker: info.alli_ticker } : null,
-    ),
-  ]);
+  const [initialRows, membershipAll, membershipYear, flowsYear, events, recruits, wars, forumAds] =
+    await Promise.all([
+      getCorporationMembers(id, lists[0], 1),
+      getCorporationMembership(id, null),
+      getCorporationMembership(id, 1),
+      getCorporationFlows(id, 365),
+      getCorporationEvents(id),
+      getCorporationRecruits(id),
+      getCorpWars(id),
+      getCorpForumAds(
+        { id, name: info.name, ticker: info.ticker },
+        info.alliance_id ? { id: info.alliance_id, name: info.alli_name, ticker: info.alli_ticker } : null,
+      ),
+    ]);
   return (
     <CorporationDetails
       data={data}
@@ -133,9 +120,7 @@ async function CorporationView({ params }: { params: PageProps<"/corporation/[id
         membershipAll,
         membershipYear,
         flowsYear,
-        flowsAll,
         events,
-        activity,
         recruits,
         wars,
         forumAds,
@@ -148,9 +133,7 @@ interface Insights {
   membershipAll: MembershipData;
   membershipYear: MembershipData;
   flowsYear: FlowData;
-  flowsAll: FlowData;
   events: CorpTimelineEvent[];
-  activity: ActivityData;
   recruits: CorporationRecruits;
   wars: CorpWars;
   forumAds: CorpForumAds;
@@ -353,11 +336,7 @@ function CorporationDetails({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <FlowSankey
-                year={insights.flowsYear}
-                all={insights.flowsAll}
-                centerName={info.name ?? "This corp"}
-              />
+              <FlowSankey year={insights.flowsYear} corpId={info.id} centerName={info.name ?? "This corp"} />
             </CardContent>
           </Card>
         </DossierPanel>
@@ -429,11 +408,7 @@ function CorporationDetails({
           </div>
         </DossierPanel>
         <DossierPanel value="activity" label="Activity">
-          <ActivityPanel
-            data={insights.activity}
-            scope="group"
-            zkill={{ kind: "corporation", id: info.id }}
-          />
+          <LazyActivityPanel kind="corporation" id={info.id} />
         </DossierPanel>
         <DossierPanel value="members" label="Members">
           <Card className="py-0">
