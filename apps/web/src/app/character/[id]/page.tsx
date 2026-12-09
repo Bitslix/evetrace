@@ -6,6 +6,8 @@ import {
   HOPPER_LABEL,
   type HopperLevel,
   hopperHint,
+  PVP_LEVEL_LABEL,
+  pvpProfile,
 } from "@evetrace/analysis";
 import { isNpcCorp } from "@evetrace/shared";
 import type { Metadata } from "next";
@@ -24,6 +26,7 @@ import { NetworkPanel } from "@/components/network-panel";
 import { OWNERSHIP_LABEL, OwnershipCard } from "@/components/ownership-card";
 import { EntityPageSkeleton } from "@/components/page-skeleton";
 import { PendingEntity } from "@/components/pending";
+import { PvpPanel, pvpSummary } from "@/components/pvp-panel";
 import { SecStatus } from "@/components/sec-status";
 import { SkillEstimateLine } from "@/components/skill-estimate-line";
 import { Stat } from "@/components/stat";
@@ -34,9 +37,15 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { type ActivityData, getActivity } from "@/lib/data/activity";
 import { type AltCandidate, getAltCandidates } from "@/lib/data/alts";
 import { type CharacterPage, getCharacterPage } from "@/lib/data/characters";
-import { requestKillmailBackfill, requestRefresh, requestSkillEstimate } from "@/lib/data/db";
+import {
+  requestKillmailBackfill,
+  requestRefresh,
+  requestSkillEstimate,
+  requestZkillStats,
+} from "@/lib/data/db";
 import { getCharacterNetwork, type Network } from "@/lib/data/network";
 import { getOwnership, type Ownership } from "@/lib/data/ownership";
+import { getPvpView, type PvpView } from "@/lib/data/pvp";
 import { getRefreshStatus } from "@/lib/data/queue";
 import { getSkillEstimate, type SkillEstimateView } from "@/lib/data/skills";
 import { getCharacterTimeline, type CharacterTimeline as TimelineData } from "@/lib/data/timeline";
@@ -99,7 +108,8 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
   if (data.info.last_esi_update === null || data.info.history_stale) requestRefresh("character", id);
   requestKillmailBackfill("character", id);
   requestSkillEstimate(id);
-  const [timeline, activity, alts, network, ownership, wars, skills] = await Promise.all([
+  requestZkillStats(id);
+  const [timeline, activity, alts, network, ownership, wars, skills, pvp] = await Promise.all([
     getCharacterTimeline(id),
     getActivity("character", id),
     getAltCandidates(id),
@@ -115,6 +125,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
       })),
     ),
     getSkillEstimate(id),
+    getPvpView(id),
   ]);
   return (
     <CharacterDetails
@@ -126,6 +137,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
       ownership={ownership}
       wars={wars}
       skills={skills}
+      pvp={pvp}
     />
   );
 }
@@ -218,6 +230,7 @@ function CharacterDetails({
   ownership,
   wars,
   skills,
+  pvp,
 }: {
   data: CharacterPage;
   timeline: TimelineData;
@@ -227,10 +240,14 @@ function CharacterDetails({
   ownership: Ownership;
   wars: CharacterWars;
   skills: SkillEstimateView;
+  pvp: PvpView;
 }) {
   const { info, history, changes, totals, secHistory } = data;
   const now = Math.floor(Date.now() / 1000);
   const flags = riskFlags(data, wars, now);
+  const pvpLevel = pvpProfile(pvp.stats);
+  // zKillboard's lifetime totals beat our own table, which only holds the latest few hundred.
+  const lifetime = pvp.stats?.totals;
   const corpLabel = (id: number) => {
     const h = history.find((x) => x.corporation_id === id);
     return h?.corp_ticker ? `[${h.corp_ticker}]` : (h?.corp_name ?? `#${id}`);
@@ -305,6 +322,25 @@ function CharacterDetails({
               </TooltipContent>
             </Tooltip>
           ),
+          (pvpLevel.level === "occasional" ||
+            pvpLevel.level === "experienced" ||
+            pvpLevel.level === "veteran") && (
+            <Tooltip key="pvp">
+              <TooltipTrigger asChild>
+                <a href="#pewpew" data-ui="pvp-badge">
+                  <Badge
+                    variant="outline"
+                    className={pvpLevel.level === "occasional" ? "" : toneClass.danger}
+                  >
+                    {PVP_LEVEL_LABEL[pvpLevel.level]}
+                  </Badge>
+                </a>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-80">
+                {pvpSummary(pvpLevel)}. Lifetime record from zKillboard; details under PewPew.
+              </TooltipContent>
+            </Tooltip>
+          ),
           ownership.verdict !== "none" && (
             <Tooltip key="ownership">
               <TooltipTrigger asChild>
@@ -363,11 +399,21 @@ function CharacterDetails({
               )}
             </Stat>
             <Stat label="Kills / losses">
-              <span className="text-emerald-700 dark:text-emerald-400">{fmtNum(totals.kills)}</span> /{" "}
-              <span className="text-red-700 dark:text-red-400">{fmtNum(totals.losses)}</span>
-              {totals.isk_destroyed + totals.isk_lost > 0 && (
+              <span title={lifetime ? "Lifetime, from zKillboard" : "Killmails on record here"}>
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  {fmtNum(lifetime ? lifetime.shipsDestroyed : totals.kills)}
+                </span>{" "}
+                /{" "}
+                <span className="text-red-700 dark:text-red-400">
+                  {fmtNum(lifetime ? lifetime.shipsLost : totals.losses)}
+                </span>
+              </span>
+              {(lifetime
+                ? lifetime.iskDestroyed + lifetime.iskLost
+                : totals.isk_destroyed + totals.isk_lost) > 0 && (
                 <span className="ml-1 text-xs text-muted-foreground">
-                  {fmtIsk(totals.isk_destroyed)} / {fmtIsk(totals.isk_lost)}
+                  {fmtIsk(lifetime ? lifetime.iskDestroyed : totals.isk_destroyed)} /{" "}
+                  {fmtIsk(lifetime ? lifetime.iskLost : totals.isk_lost)}
                 </span>
               )}
             </Stat>
@@ -388,6 +434,7 @@ function CharacterDetails({
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="alts">Possible alts ({alts.length})</TabsTrigger>
+          <TabsTrigger value="pewpew">PewPew</TabsTrigger>
           <TabsTrigger value="network">Network</TabsTrigger>
           <TabsTrigger value="history">Corporation history ({history.length})</TabsTrigger>
           <TabsTrigger value="changes">Changes ({changes.length + ownership.listings.length})</TabsTrigger>
@@ -415,6 +462,9 @@ function CharacterDetails({
             zkill={{ kind: "character", id: info.id }}
             summary={false}
           />
+        </DossierPanel>
+        <DossierPanel value="pewpew" label="PewPew">
+          <PvpPanel view={pvp} characterId={info.id} />
         </DossierPanel>
         <DossierPanel value="network" label="Network">
           <NetworkPanel data={network} />

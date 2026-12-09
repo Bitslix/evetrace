@@ -4,6 +4,7 @@ export * from "./corp-events";
 export * from "./history";
 export * from "./hopper";
 export * from "./ownership";
+export * from "./pvp";
 export * from "./recruitment";
 export * from "./series";
 export * from "./skill-floor";

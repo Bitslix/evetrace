@@ -168,6 +168,10 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* Slim scrollbars in the accent colour on every scroll area, the page included. Setting these
+       standard properties also makes Chromium drop its wide default bar. */
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--primary) 55%, transparent) transparent;
   }
   /* Scale the whole interface on 4K / ultrawide screens: 16px up to 2560×1440, 24px at 3840×2160. */
   html {

@@ -88,3 +88,19 @@ export async function zkbList(
   if (!res.ok) throw new Error(`zKillboard ${kind}/${id}: HTTP ${res.status}`);
   return (await res.json()) as ZkbListEntry[];
 }
+
+/**
+ * zKillboard's lifetime statistics of an entity (totals, ranks, months, ship groups, labels).
+ * The URL redirects once (Cloudflare); fetch follows it. null when zKillboard answers with an
+ * error object ("Invalid type or id").
+ */
+export async function zkbStats(
+  kind: "characterID" | "corporationID" | "allianceID",
+  id: number,
+): Promise<Record<string, unknown> | null> {
+  const res = await fetchRetry(`${ZKB_API}/stats/${kind}/${id}/`, 30_000);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`zKillboard stats ${kind}/${id}: HTTP ${res.status}`);
+  const body = (await res.json()) as Record<string, unknown> | null;
+  return body && typeof body === "object" && !("error" in body) ? body : null;
+}
