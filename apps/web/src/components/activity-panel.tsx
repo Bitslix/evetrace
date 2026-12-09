@@ -1,3 +1,4 @@
+import type { PvpProfile } from "@evetrace/analysis";
 import { typeIconUrl } from "@evetrace/shared";
 import { Heatmap } from "@/components/charts/heatmap";
 import { InOutBars } from "@/components/charts/in-out-bars";
@@ -8,7 +9,7 @@ import { SecStatus } from "@/components/sec-status";
 import { Stat } from "@/components/stat";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ActivityData } from "@/lib/data/activity";
-import { fmtDate, fmtIsk, fmtNum } from "@/lib/format";
+import { fmtDate, fmtIsk, fmtMonth, fmtNum } from "@/lib/format";
 import type { ZkillEntity } from "@/lib/zkill";
 
 const TZ_HINT: Record<string, string> = {
@@ -168,14 +169,28 @@ export function ActivityPanel({
 /**
  * One-line killmail profile. `compact` drops kills and ISK (the character header shows them) for
  * the most flown ship and region, so the strip can sit above the tabs without repeating the header.
+ *
+ * Our table holds only a pilot's latest few hundred killmails. With zKillboard's `lifetime` record
+ * at hand, efficiency, solo kills and the active range come from it, so they match the PewPew tab;
+ * ship, region and timezone stay ours (zKillboard's stats have no hour of day).
  */
-export function ActivitySummary({ data, compact = false }: { data: ActivityData; compact?: boolean }) {
+export function ActivitySummary({
+  data,
+  compact = false,
+  lifetime = null,
+}: {
+  data: ActivityData;
+  compact?: boolean;
+  lifetime?: PvpProfile | null;
+}) {
   const { totals, timezone } = data;
-  if (totals.kills + totals.losses === 0) return null;
-  const efficiency =
+  if (totals.kills + totals.losses === 0 && !lifetime?.kills && !lifetime?.losses) return null;
+  const ours =
     totals.iskDestroyed + totals.iskLost > 0
       ? totals.iskDestroyed / (totals.iskDestroyed + totals.iskLost)
       : null;
+  const efficiency = lifetime ? lifetime.iskEfficiency : ours;
+  const [solo, kills] = lifetime ? [lifetime.soloKills, lifetime.kills] : [totals.solo, totals.kills];
   const ship = data.ships[0];
   const region = data.regions[0];
   return (
@@ -213,13 +228,13 @@ export function ActivitySummary({ data, compact = false }: { data: ActivityData;
             </Stat>
           </>
         )}
-        <Stat label="ISK efficiency">{efficiency === null ? "–" : `${(efficiency * 100).toFixed(0)}%`}</Stat>
+        <Stat label="ISK efficiency">
+          {efficiency === null ? "–" : `${(efficiency * 100).toFixed(lifetime ? 1 : 0)}%`}
+        </Stat>
         <Stat label="Solo kills">
-          {fmtNum(totals.solo)}
-          {totals.kills > 0 && (
-            <span className="ml-1 text-xs text-muted-foreground">
-              ({((totals.solo / totals.kills) * 100).toFixed(0)}%)
-            </span>
+          {fmtNum(solo)}
+          {kills > 0 && (
+            <span className="ml-1 text-xs text-muted-foreground">({((solo / kills) * 100).toFixed(0)}%)</span>
           )}
         </Stat>
         <Stat label="Timezone (estimate)">
@@ -235,9 +250,15 @@ export function ActivitySummary({ data, compact = false }: { data: ActivityData;
             "–"
           )}
         </Stat>
-        <Stat label="Seen on killmails">
-          {fmtDate(data.firstAt)} → {fmtDate(data.lastAt)}
-        </Stat>
+        {lifetime?.firstMonth ? (
+          <Stat label="Active">
+            {fmtMonth(lifetime.firstMonth)} → {fmtMonth(lifetime.lastMonth)}
+          </Stat>
+        ) : (
+          <Stat label="Seen on killmails">
+            {fmtDate(data.firstAt)} → {fmtDate(data.lastAt)}
+          </Stat>
+        )}
       </CardContent>
     </Card>
   );

@@ -22,6 +22,17 @@ export const fmtNum = (n: number | null | undefined) => (n === null || n === und
 
 export const fmtDate = (s: number | null | undefined) => (s ? dateFmt.format(new Date(s * 1000)) : "–");
 
+/** "2020-08" → "Aug 2020", the month keys zKillboard's stats come in. */
+export const fmtMonth = (m: string | null | undefined) => {
+  if (!m) return "–";
+  const [y, mo] = m.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 2000, (mo ?? 1) - 1, 1)).toLocaleString("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+};
+
 export const fmtDateTime = (s: number | null | undefined) =>
   s ? `${dateTimeFmt.format(new Date(s * 1000)).replace(",", "")} UTC` : "–";
 

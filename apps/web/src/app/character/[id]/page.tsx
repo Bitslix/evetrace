@@ -427,7 +427,7 @@ function CharacterDetails({
         }
       />
 
-      <ActivitySummary data={activity} compact />
+      <ActivitySummary data={activity} compact lifetime={pvp.stats ? pvpLevel : null} />
 
       <DossierTabs defaultValue="timeline">
         <TabsList>

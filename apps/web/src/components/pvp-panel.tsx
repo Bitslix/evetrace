@@ -21,7 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PvpView, RecentKillmail } from "@/lib/data/pvp";
-import { fmtDate, fmtDateTime, fmtIsk, fmtNum } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtIsk, fmtMonth, fmtNum } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const FETCHING: StatusCopy = {
@@ -51,20 +51,10 @@ const LEVEL_TONE: Record<PvpLevel, string> = {
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const share = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
-const monthLabel = (m: string | null) => {
-  if (!m) return "–";
-  const [y, mo] = m.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 2000, (mo ?? 1) - 1, 1)).toLocaleString("en-US", {
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-};
-
-/** One line for the header badge's tooltip and the top of the tab. */
+/** One line for the header badge's tooltip. */
 export function pvpSummary(p: PvpProfile): string {
   const parts = [`${fmtNum(p.kills)} kills, ${fmtNum(p.losses)} losses`];
-  if (p.firstMonth) parts.push(`since ${monthLabel(p.firstMonth)}`);
+  if (p.firstMonth) parts.push(`since ${fmtMonth(p.firstMonth)}`);
   if (p.space) parts.push(`mostly ${p.space.label} (${pct(p.space.share)})`);
   if (p.timezone) parts.push(`${p.timezone.label} timezone`);
   if (p.gang) parts.push(`typically ${p.gang.label}`);
@@ -157,7 +147,7 @@ function Verdict({
             {p.iskEfficiency === null ? "–" : `${(p.iskEfficiency * 100).toFixed(1)}%`}
           </Fact>
           <Fact label="Active" hint={`${fmtNum(p.activeMonths)} months with killmails`}>
-            {monthLabel(p.firstMonth)} → {monthLabel(p.lastMonth)}
+            {fmtMonth(p.firstMonth)} → {fmtMonth(p.lastMonth)}
           </Fact>
           <Fact label="Last 90 days" hint={p.recentKills ? "kills" : "no kills"}>
             {fmtNum(p.recentKills)}
