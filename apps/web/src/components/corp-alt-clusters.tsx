@@ -1,16 +1,80 @@
-import { GitCompareArrowsIcon, InfoIcon } from "lucide-react";
+"use client";
+
+import { GitCompareArrowsIcon, InfoIcon, LoaderCircleIcon } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { scoreBand } from "@/components/alt-list";
 import { EntityLink } from "@/components/entity/entity-link";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getCorpAltClusters } from "@/lib/data/alts";
+import type { AltCluster } from "@/lib/data/alts";
 import { fmtNum } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** Groups of current members that look like one player. Async: streams in after the page. */
-export async function CorpAltClusters({ corpId }: { corpId: number }) {
-  const { analysed, clusters } = await getCorpAltClusters(corpId);
+interface Clusters {
+  analysed: number;
+  clusters: AltCluster[];
+}
+
+/** Results kept a few minutes, so switching tabs back and forth does not ask again. */
+const KEEP_MS = 5 * 60_000;
+const fetched = new Map<number, { at: number; data: Clusters }>();
+
+/**
+ * Groups of current members that look like one player, fetched when the Alt clusters tab opens
+ * (the panel mounts only then). Scoring every pair of up to 300 members takes seconds for a big
+ * corporation; done with every page view, it held up the page and the server.
+ */
+export function CorpAltClusters({ corpId }: { corpId: number }) {
+  const [data, setData] = useState<Clusters | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt re-runs the fetch on Retry.
+  useEffect(() => {
+    const hit = fetched.get(corpId);
+    if (hit && Date.now() - hit.at < KEEP_MS) {
+      setData(hit.data);
+      return;
+    }
+    let live = true;
+    setError(null);
+    fetch(`/api/v2/corporation/${corpId}/alt-clusters`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = (await res.json()) as Clusters;
+        fetched.set(corpId, { at: Date.now(), data: json });
+        if (live) setData(json);
+      })
+      .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [corpId, attempt]);
+
+  if (data) return <ClusterList {...data} />;
+  if (error)
+    return (
+      <div className="flex flex-col items-center gap-3 py-10 text-sm">
+        <span className="text-red-700 dark:text-red-400">Failed to load the alt clusters: {error}</span>
+        <Button variant="outline" size="sm" onClick={() => setAttempt((a) => a + 1)}>
+          Retry
+        </Button>
+      </div>
+    );
+  return (
+    <p
+      className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"
+      aria-busy="true"
+    >
+      <LoaderCircleIcon className="size-4 animate-spin text-primary" />
+      Analysing current members…
+    </p>
+  );
+}
+
+function ClusterList({ analysed, clusters }: Clusters) {
   const inClusters = clusters.reduce((s, c) => s + c.members.length, 0);
   return (
     <div className="space-y-4">

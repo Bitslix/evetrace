@@ -792,7 +792,8 @@ export async function getCorpAltClusters(
   threshold = 40,
 ): Promise<{ analysed: number; clusters: AltCluster[] }> {
   "use cache";
-  cacheLife("minutes");
+  // Seconds of pair scoring for a big corporation; the clusters barely move within hours.
+  cacheLife("hours");
   cacheTag(`corporation:${corpId}`);
 
   const ids = all<{ id: number }>(

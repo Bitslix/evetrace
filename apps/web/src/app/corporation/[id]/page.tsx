@@ -309,13 +309,7 @@ function CorporationDetails({
         </DossierPanel>
         {!info.is_npc && (
           <DossierPanel value="alts" label="Alt clusters">
-            <Suspense
-              fallback={
-                <p className="py-10 text-center text-sm text-muted-foreground">Analysing current members…</p>
-              }
-            >
-              <CorpAltClusters corpId={info.id} />
-            </Suspense>
+            <CorpAltClusters corpId={info.id} />
           </DossierPanel>
         )}
         <DossierPanel value="flows" label="Flows">
