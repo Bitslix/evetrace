@@ -133,6 +133,7 @@ cp .env.example .env
 | `DATABASE_URL`                 |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute           |
 | `NODE_ENV`                     |          | `development`             | `production` also turns on discovery of newly created characters   |
 | `WORKER_CONCURRENCY`           |          | `8`                       | Jobs running at the same time                                      |
+| `WORKER_COMPUTE_THREADS`       |          | `2`                       | Threads for heavy reads (activity profiles, alt scoring); `0` = inline |
 | `WORKER_RESERVED_SLOTS`        |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits   |
 | `ESI_MAX_INFLIGHT`             |          | `20`                      | ESI requests in flight across all jobs                             |
 | `ESI_BASE_URL`                 |          | `https://esi.evetech.net` | ESI endpoint                                                       |
