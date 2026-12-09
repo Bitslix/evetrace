@@ -1,16 +1,13 @@
 import Image from "next/image";
 import type { CSSProperties } from "react";
-import { preload } from "react-dom";
 
 const render = (typeId: number) => `https://images.evetech.net/types/${typeId}/render?size=1024`;
 
-/** Photographs are decoration: phones skip them entirely (not shown, not downloaded). */
-const SHOWN_FROM = "(min-width: 48rem)";
-
 /**
  * A ship or station render as a photograph tile, dimmed so the bright nebula backdrops sit back.
- * Hidden below the md breakpoint. The image is lazy, so a hidden one is never fetched; `priority`
- * preloads it only for screens that show it.
+ * Photographs are decoration: hidden below the md breakpoint and lazy, so phones never fetch them.
+ * `priority` only raises the fetch priority. No preload link: React would carry it in the payload
+ * of every page that links here (prefetch), where the browser fetches the render for nothing.
  */
 export function Photo({
   typeId,
@@ -31,7 +28,6 @@ export function Photo({
   sizes?: string;
 }) {
   const src = render(typeId);
-  if (priority) preload(src, { as: "image", fetchPriority: "high", media: SHOWN_FROM });
   return (
     <figure
       className={`rise relative overflow-hidden rounded-lg bg-black max-md:hidden ${className ?? ""}`}
@@ -43,6 +39,7 @@ export function Photo({
         alt={alt}
         fill
         loading="lazy"
+        fetchPriority={priority ? "high" : "auto"}
         sizes={sizes}
         className="drift object-cover brightness-[0.55] saturate-[0.85]"
       />

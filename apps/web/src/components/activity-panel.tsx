@@ -98,6 +98,7 @@ export function ActivityPanel({
                   <span className="inline-flex items-center gap-1.5 align-middle">
                     {/* biome-ignore lint/performance/noImgElement: tiny static icon from the EVE image server */}
                     <img
+                      loading="lazy"
                       src={typeIconUrl(s.typeId, 32)}
                       alt=""
                       width={16}
@@ -187,6 +188,7 @@ export function ActivitySummary({ data, compact = false }: { data: ActivityData;
                 <span className="inline-flex items-center gap-1.5" title={ship.group ?? undefined}>
                   {/* biome-ignore lint/performance/noImgElement: tiny static icon from the EVE image server */}
                   <img
+                    loading="lazy"
                     src={typeIconUrl(ship.typeId, 32)}
                     alt=""
                     width={20}

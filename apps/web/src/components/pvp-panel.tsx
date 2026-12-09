@@ -482,7 +482,14 @@ function ShipIcon({ id }: { id: number | null }) {
   if (!id) return <span className="inline-block size-6 shrink-0 rounded-sm bg-muted" />;
   return (
     // biome-ignore lint/performance/noImgElement: tiny static icon from the EVE image server
-    <img src={typeIconUrl(id, 32)} alt="" width={24} height={24} className="size-6 shrink-0 rounded-sm" />
+    <img
+      loading="lazy"
+      src={typeIconUrl(id, 32)}
+      alt=""
+      width={24}
+      height={24}
+      className="size-6 shrink-0 rounded-sm"
+    />
   );
 }
 
