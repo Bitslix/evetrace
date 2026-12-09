@@ -25,6 +25,8 @@ const tasks: ComputeTask[] = process.argv.slice(2).flatMap((arg): ComputeTask[] 
 async function measure(pool: ComputePool, label: string) {
   const h = monitorEventLoopDelay({ resolution: 5 });
   h.enable();
+  // Let the delay timer arm first: inline work starts without yielding.
+  await new Promise((r) => setTimeout(r, 50));
   const t = performance.now();
   const out = await Promise.all(tasks.map((x) => pool.run(x)));
   await new Promise((r) => setTimeout(r, 20));
