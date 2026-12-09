@@ -20,7 +20,8 @@ interface Slot {
  * better-sqlite3 is synchronous: on the main thread a 12 s profile stopped the worker from claiming
  * anything else, so a visitor's alt scoring waited behind the 6-hourly round of profiles.
  *
- * WORKER_COMPUTE_THREADS threads (default 2), started on first use; 0 runs everything inline on the
+ * WORKER_COMPUTE_THREADS threads (default 3: one each for activity profiles, a visitor's alt
+ * scoring and the scheduled alt refresh, so none waits for another), started on first use; 0 runs everything inline on the
  * main connection (tests, tiny setups). A thread that dies fails its task and is replaced.
  */
 export class ComputePool {
@@ -31,7 +32,7 @@ export class ComputePool {
 
   constructor(
     private readonly db: Db,
-    private readonly size = Math.max(0, Number(process.env.WORKER_COMPUTE_THREADS ?? 2) || 0),
+    private readonly size = Math.max(0, Number(process.env.WORKER_COMPUTE_THREADS ?? 3) || 0),
   ) {}
 
   run<T extends ComputeTask>(task: T): Promise<ComputeResult<T>> {

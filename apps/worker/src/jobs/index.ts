@@ -1,5 +1,5 @@
 import { activityProfile, activityProfiles } from "./activity-profiles";
-import { altScoringJob, altScorings } from "./alt-scoring";
+import { altScoringJob, altScoringScheduled, altScorings } from "./alt-scoring";
 import { bazaarSync } from "./bazaar-sync";
 import { affiliationSweep, characterSweep, historySweep, refreshCharacterJob } from "./character-jobs";
 import { detectCorpEvents } from "./corp-events";
@@ -51,6 +51,7 @@ export const jobs: JobDefinition<any>[] = [
   buildStats,
   activityProfiles,
   altScorings,
+  altScoringScheduled,
   detectCorpEvents,
   bazaarSync,
   recruitmentSync,
