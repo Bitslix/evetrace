@@ -291,32 +291,32 @@ describe("skill-estimate", () => {
     expect(esiCalls).toBe(1);
   });
 
-  it("counts only the 12 months up to the newest killmail", async () => {
+  it("adds the ships zKillboard lists the pilot flying, lifetime", async () => {
     const c = db.$client;
-    c.exec(`insert into sde_types (id, group_id, name) values (4000, 1, 'Big Gun')`);
+    c.exec(`insert into sde_types (id, group_id, name) values (4000, 1, 'Big Ship')`);
     c.exec(`insert into sde_type_skills (type_id, skill_id, level) values (4000, 3319, 5)`);
-    // 13 months before the newest killmail (2026-12-05): an extractor may have taken this SP since.
-    ingestKillmail(
-      db,
-      {
-        killmail_id: 14,
-        killmail_time: "2025-11-01T10:00:00Z",
-        solar_system_id: 30000142,
-        victim: { ...victim(587), items: [{ item_type_id: 4000, flag: 27 }] },
-        attackers: [other],
+    // 587 is on our killmails already; only 4000 is new.
+    kvSet(db, `zkill-stats:character:${X}`, {
+      at: 1,
+      stats: {
+        ships: [
+          { typeId: 587, kills: 40 },
+          { typeId: 4000, kills: 3 },
+        ],
       },
-      { hash: "d" },
-    );
+    });
     await skillEstimate.run({ id: X }, ctx);
+    // Missiles to 5 instead of 3: 9915 - 8000 + 256000
     expect(estimate()).toMatchObject({
-      min_sp: 9915,
+      min_sp: 257915,
       killmails_used: 3,
-      oldest_killmail_at: Date.parse("2026-12-03T10:00:00Z") / 1000,
+      zkill_ship_types: 1,
+      top_type_id: 4000,
     });
   });
 
   it("still estimates a pilot whose last killmails are years old", async () => {
-    // A pilot back after an eight-year break: the window ends at their newest killmail, not today.
+    // A pilot whose killmails are all years old still gets an estimate.
     const Y = 90000030;
     const old = (killmailId: number, time: string) =>
       ingestKillmail(
@@ -332,21 +332,24 @@ describe("skill-estimate", () => {
       );
     old(21, "2018-06-01T10:00:00Z");
     old(22, "2017-09-01T10:00:00Z");
-    old(23, "2016-01-01T10:00:00Z"); // more than 12 months before the newest one
+    old(23, "2016-01-01T10:00:00Z");
     await skillEstimate.run({ id: Y }, ctx);
     const row = db.$client
       .prepare(`select min_sp, killmails_used from character_skill_estimates where character_id = ?`)
       .get(Y);
-    // Rifter: Minmatar Frigate 1 (rank 2) + its prerequisite Gunnery 1
-    expect(row).toEqual({ min_sp: 750, killmails_used: 2 });
+    // Every stored killmail counts. Rifter: Minmatar Frigate 1 (rank 2) + its prerequisite Gunnery 1
+    expect(row).toEqual({ min_sp: 750, killmails_used: 3 });
   });
 
-  it("waits for a pending killmail backfill, but not for an exhausted one", async () => {
+  it("waits for a pending killmail backfill or zKillboard fetch, but not for an exhausted one", async () => {
     ctx.queue.enqueue(
       "killmail-backfill",
       {},
       { dedupeKey: `killmail-backfill:character:${X}`, maxAttempts: 2 },
     );
+    ctx.queue.enqueue("zkill-stats", {}, { dedupeKey: `zkill-stats:character:${X}`, maxAttempts: 2 });
+    await expect(skillEstimate.run({ id: X }, ctx)).rejects.toBeInstanceOf(JobDeferredError);
+    db.$client.prepare(`update jobs set attempts = max_attempts where type = 'killmail-backfill'`).run();
     await expect(skillEstimate.run({ id: X }, ctx)).rejects.toBeInstanceOf(JobDeferredError);
     db.$client.prepare(`update jobs set attempts = max_attempts`).run();
     await skillEstimate.run({ id: X }, ctx);

@@ -132,6 +132,8 @@ export function requestSkillEstimate(id: number): void {
            where e.character_id = ?
              and coalesce(e.newest_killmail_at, 0) >= coalesce((select last_killmail_at from characters where id = ?), 0)
              and e.sde_build is (select json_extract(json, '$.build') from kv_cache where key = 'sde:build')
+             -- zKillboard's ship list feeds the estimate too: a newer fetch makes it stale.
+             and e.computed_at >= coalesce((select updated_at from kv_cache where key = ?), 0)
          )
        on conflict(dedupe_key) do update set attempts = 0, run_at = unixepoch(), last_error = null
          where jobs.attempts >= jobs.max_attempts and jobs.run_at < unixepoch() - 3600`,
@@ -143,6 +145,7 @@ export function requestSkillEstimate(id: number): void {
         SKILL_ESTIMATE_CAP,
         id,
         id,
+        `zkill-stats:character:${id}`,
       ),
   );
 }

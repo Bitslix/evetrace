@@ -50,6 +50,11 @@ export interface PvpStats {
   groups: PvpGroup[];
   /** Oldest first. */
   months: PvpMonth[];
+  /**
+   * Ship types the pilot flew on kills, lifetime, most kills first (zKillboard's "topAllTime").
+   * Missing in records cached before it was kept.
+   */
+  ships?: { typeId: number; kills: number }[];
 }
 
 type Raw = Record<string, unknown>;
@@ -130,7 +135,16 @@ export function trimZkbStats(raw: unknown): PvpStats | null {
     labels: { alltime: labels(r.labels), recent: labels(r.recentLabels), weekly: labels(r.weeklyLabels) },
     groups,
     months,
+    ships: topShips(r.topAllTime),
   };
+}
+
+function topShips(raw: unknown): { typeId: number; kills: number }[] {
+  const list = Array.isArray(raw) ? raw : [];
+  const data = obj(list.find((x) => obj(x).type === "ship")).data;
+  return (Array.isArray(data) ? data : [])
+    .map((x) => ({ typeId: num(obj(x).shipTypeID), kills: num(obj(x).kills) }))
+    .filter((x) => x.typeId > 0 && x.kills > 0);
 }
 
 /** zKillboard's engagement buckets: "#:5+" means 5–9 attackers, up to the next bucket. */

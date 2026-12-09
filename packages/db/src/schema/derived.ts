@@ -81,6 +81,8 @@ export const characterSkillEstimates = sqliteTable("character_skill_estimates", 
   /** Skills in the closure. */
   skillCount: integer("skill_count").notNull(),
   killmailsUsed: integer("killmails_used").notNull(),
+  /** Ship types from zKillboard's lifetime list of ships flown on kills, beyond our own killmails. */
+  zkillShipTypes: integer("zkill_ship_types").notNull().default(0),
   oldestKillmailAt: ts("oldest_killmail_at"),
   /** Newest killmail used: a newer `characters.last_killmail_at` makes the estimate stale. */
   newestKillmailAt: ts("newest_killmail_at"),

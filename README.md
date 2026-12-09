@@ -64,7 +64,7 @@ old EVE Who link (`/character/…`, `/pilot/…`, `/corporation/…`) and it lan
   **network** (who they fly with and shoot at), **PewPew** (lifetime PvP record from zKillboard: level for
   recruiters, kills, losses and ranks, timezone / space / gang size, ship classes, every month, and the
   killmails of the last 12 months), **minimum skill points** estimated from the ships, weapons and fitted
-  modules on their killmails (a lower bound), change log.
+  modules on their killmails and the ships zKillboard lists them flying (a lower bound), change log.
 - **Corporations** – membership over time (reconstructed and official), member lists, **flows** (Sankey: where
   members came from and went to), detected mass movements, wars, **recruitment** (description, forum adverts and
   actual joins), alt clusters among current members, activity.
@@ -126,25 +126,24 @@ Copy the example file and edit it:
 cp .env.example .env
 ```
 
-| Variable                       | Required | Default                   | Purpose                                                           |
-| ------------------------------ | :------: | ------------------------- | ----------------------------------------------------------------- |
-| `USER_AGENT`                   |   yes    | –                         | Sent to every external service: app name, site and a contact      |
-| `SITE_URL`                     |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images   |
-| `DATABASE_URL`                 |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute          |
-| `NODE_ENV`                     |          | `development`             | `production` also turns on discovery of newly created characters  |
-| `WORKER_CONCURRENCY`           |          | `8`                       | Jobs running at the same time                                     |
-| `WORKER_RESERVED_SLOTS`        |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits  |
-| `ESI_MAX_INFLIGHT`             |          | `20`                      | ESI requests in flight across all jobs                            |
-| `ESI_BASE_URL`                 |          | `https://esi.evetech.net` | ESI endpoint                                                      |
-| `ESI_COMPATIBILITY_DATE`       |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                         |
-| `WAR_BACKFILL_MIN_ID`          |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                            |
-| `WAR_SYNC_BUDGET`              |          | `900`                     | Wars fetched per `war-sync` run                                   |
-| `WAR_SYNC_DELAY_MS`            |          | `400`                     | Pause between war requests                                        |
-| `SKILL_ESTIMATE_DAYS`          |          | `365`                     | Skill point floor: killmails this many days before the newest one |
-| `SKILL_ESTIMATE_MAX_KILLMAILS` |          | `1000`                    | … but at most this many killmails per character                   |
-| `SQLITE_MMAP_MB`               |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                    |
-| `SLOW_QUERY_MS`                |          | –                         | The web app logs SQL statements slower than this                  |
-| `WEB_PORT`                     |          | `3000`                    | Docker Compose only: host port of the web container               |
+| Variable                       | Required | Default                   | Purpose                                                            |
+| ------------------------------ | :------: | ------------------------- | ------------------------------------------------------------------ |
+| `USER_AGENT`                   |   yes    | –                         | Sent to every external service: app name, site and a contact       |
+| `SITE_URL`                     |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images    |
+| `DATABASE_URL`                 |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute           |
+| `NODE_ENV`                     |          | `development`             | `production` also turns on discovery of newly created characters   |
+| `WORKER_CONCURRENCY`           |          | `8`                       | Jobs running at the same time                                      |
+| `WORKER_RESERVED_SLOTS`        |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits   |
+| `ESI_MAX_INFLIGHT`             |          | `20`                      | ESI requests in flight across all jobs                             |
+| `ESI_BASE_URL`                 |          | `https://esi.evetech.net` | ESI endpoint                                                       |
+| `ESI_COMPATIBILITY_DATE`       |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                          |
+| `WAR_BACKFILL_MIN_ID`          |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                             |
+| `WAR_SYNC_BUDGET`              |          | `900`                     | Wars fetched per `war-sync` run                                    |
+| `WAR_SYNC_DELAY_MS`            |          | `400`                     | Pause between war requests                                         |
+| `SKILL_ESTIMATE_MAX_KILLMAILS` |          | `1000`                    | Skill point floor: at most this many of a pilot's newest killmails |
+| `SQLITE_MMAP_MB`               |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                     |
+| `SLOW_QUERY_MS`                |          | –                         | The web app logs SQL statements slower than this                   |
+| `WEB_PORT`                     |          | `3000`                    | Docker Compose only: host port of the web container                |
 
 ### Run with Docker
 
@@ -376,29 +375,29 @@ the same page still cause a single refresh.
 
 ### Jobs
 
-| Job                                        | Schedule           | Task                                                                          |
-| ------------------------------------------ | ------------------ | ----------------------------------------------------------------------------- |
-| `killmail-feed`                            | 1 min (runs ~50 s) | Read R2Z2, store killmails and participants, aggregate activity and co-pilots |
-| `affiliation-sweep`                        | 20 s               | Detect corporation / alliance changes and biomassing (tiered: 1 h … 7 d)      |
-| `character-sweep`                          | 1 min              | Names (bulk), birthday, security status, title                                |
-| `history-sweep`                            | 1 min              | Corporation history of characters that changed                                |
-| `corporation-sweep`                        | 1 min              | Corporation details, alliance history, change log                             |
-| `alliance-sweep`                           | 1 min              | Alliance details and member corporations                                      |
-| `sync-alliance-list`                       | hourly             | All alliances from ESI                                                        |
-| `recalc-aggregates`                        | 30 s               | Tracked members, average security status, activity level                      |
-| `snapshot-daily`                           | daily              | `member_snapshots`, 7- and 30-day deltas                                      |
-| `build-toplists` / `build-stats`           | 2 h / 4 h          | Rankings and statistics into `kv_cache`                                       |
-| `detect-corp-events`                       | 6 h                | Mass movements (≥ 5 members within 3 days from / to the same corporation)     |
-| `war-sync`                                 | 10 min             | Wars from ESI: new, running, backfill to May 2018                             |
-| `bazaar-sync`                              | 3 h                | Character Bazaar sale threads on the forums → character (a hint only)         |
-| `recruitment-sync`                         | 3 h                | Recruitment boards on the forums (last six months) → poster → corp / alliance |
-| `sde-import`                               | daily              | Static Data Export, only when a new build is out                              |
-| `db-maintenance`                           | daily              | `PRAGMA optimize`, WAL checkpoint                                             |
-| `discover-new-characters`                  | 15 s, production   | Probe for newly created character ids                                         |
-| `refresh-character/-corporation/-alliance` | on demand          | Single refresh (page visit, seed)                                             |
-| `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                        |
-| `zkill-stats`                              | on demand          | Lifetime PvP statistics of one character from the zKillboard API (PewPew tab) |
-| `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails (needs `sde-import`)    |
+| Job                                        | Schedule           | Task                                                                                                  |
+| ------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `killmail-feed`                            | 1 min (runs ~50 s) | Read R2Z2, store killmails and participants, aggregate activity and co-pilots                         |
+| `affiliation-sweep`                        | 20 s               | Detect corporation / alliance changes and biomassing (tiered: 1 h … 7 d)                              |
+| `character-sweep`                          | 1 min              | Names (bulk), birthday, security status, title                                                        |
+| `history-sweep`                            | 1 min              | Corporation history of characters that changed                                                        |
+| `corporation-sweep`                        | 1 min              | Corporation details, alliance history, change log                                                     |
+| `alliance-sweep`                           | 1 min              | Alliance details and member corporations                                                              |
+| `sync-alliance-list`                       | hourly             | All alliances from ESI                                                                                |
+| `recalc-aggregates`                        | 30 s               | Tracked members, average security status, activity level                                              |
+| `snapshot-daily`                           | daily              | `member_snapshots`, 7- and 30-day deltas                                                              |
+| `build-toplists` / `build-stats`           | 2 h / 4 h          | Rankings and statistics into `kv_cache`                                                               |
+| `detect-corp-events`                       | 6 h                | Mass movements (≥ 5 members within 3 days from / to the same corporation)                             |
+| `war-sync`                                 | 10 min             | Wars from ESI: new, running, backfill to May 2018                                                     |
+| `bazaar-sync`                              | 3 h                | Character Bazaar sale threads on the forums → character (a hint only)                                 |
+| `recruitment-sync`                         | 3 h                | Recruitment boards on the forums (last six months) → poster → corp / alliance                         |
+| `sde-import`                               | daily              | Static Data Export, only when a new build is out                                                      |
+| `db-maintenance`                           | daily              | `PRAGMA optimize`, WAL checkpoint                                                                     |
+| `discover-new-characters`                  | 15 s, production   | Probe for newly created character ids                                                                 |
+| `refresh-character/-corporation/-alliance` | on demand          | Single refresh (page visit, seed)                                                                     |
+| `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                                                |
+| `zkill-stats`                              | on demand          | Lifetime PvP statistics of one character from the zKillboard API (PewPew tab)                         |
+| `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails and zKillboard's ship list (needs `sde-import`) |
 
 ### Rate limits
 

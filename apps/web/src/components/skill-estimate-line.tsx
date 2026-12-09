@@ -43,7 +43,8 @@ const LABEL = "Min. skill points (est.)";
 
 /**
  * Full-width row under the character's stat tiles: a lower bound for their skill points from the
- * ships, weapons and fitted modules on their last killmails, or how far its computation is.
+ * ships, weapons and fitted modules on their killmails and the ships zKillboard lists them flying, or
+ * how far its computation is.
  */
 export function SkillEstimateLine({ view }: { view: SkillEstimateView }) {
   const { estimate, hasSkillData, killmailsChecked, status } = view;
@@ -52,9 +53,9 @@ export function SkillEstimateLine({ view }: { view: SkillEstimateView }) {
   let body: ReactNode;
   if (!estimate && !hasSkillData)
     body = <span className="text-sm text-muted-foreground">Skill data not imported yet</span>;
-  else if (!estimate || (estimate.killmailsUsed === 0 && busy))
+  else if (!estimate || (estimate.killmailsUsed + estimate.zkillShipTypes === 0 && busy))
     body = <RefreshStatusHint status={status} copy={ESTIMATING} className="text-sm text-muted-foreground" />;
-  else if (estimate.killmailsUsed === 0)
+  else if (estimate.killmailsUsed + estimate.zkillShipTypes === 0)
     body = killmailsChecked ? (
       <Tooltip>
         <TooltipTrigger asChild>
@@ -84,18 +85,23 @@ export function SkillEstimateLine({ view }: { view: SkillEstimateView }) {
             </span>
           </TooltipTrigger>
           <TooltipContent className="max-w-96">
-            Lower bound from the ships, weapons and fitted modules on {estimate.killmailsUsed} killmails: the
-            12 months up to the latest one (at most 1,000), including all prerequisite skills (
-            {fmtNum(estimate.minSp)} SP). Support skills, injected or extracted SP are invisible on killmails;
-            the real total is usually much higher.
+            Lower bound from the ships, weapons and fitted modules on the pilot's{" "}
+            {fmtNum(estimate.killmailsUsed)} stored killmails (the newest 1,000 at most)
+            {estimate.zkillShipTypes > 0 &&
+              ` and ${fmtNum(estimate.zkillShipTypes)} more ship types zKillboard lists them flying on kills`}
+            , including all prerequisite skills ({fmtNum(estimate.minSp)} SP). Support skills and injected SP
+            are invisible on killmails, so the real total is usually much higher; extracted SP can make it
+            lower.
             {estimate.topTypeId !== null && (
               <> Largest contributor: {estimate.topTypeName ?? `#${estimate.topTypeId}`}.</>
             )}
           </TooltipContent>
         </Tooltip>
         <span className="text-xs text-muted-foreground" title={fmtDateTime(estimate.oldestKillmailAt)}>
-          from {estimate.killmailsUsed} killmail{estimate.killmailsUsed === 1 ? "" : "s"} since{" "}
-          {fmtDate(estimate.oldestKillmailAt)} · {fmtNum(estimate.skillCount)} skills
+          from {fmtNum(estimate.killmailsUsed)} killmail{estimate.killmailsUsed === 1 ? "" : "s"} since{" "}
+          {fmtDate(estimate.oldestKillmailAt)}
+          {estimate.zkillShipTypes > 0 && ` + ${fmtNum(estimate.zkillShipTypes)} ships on zKillboard`} ·{" "}
+          {fmtNum(estimate.skillCount)} skills
           {estimate.unknownTypes > 0 &&
             ` · ${estimate.unknownTypes} unknown item${estimate.unknownTypes === 1 ? "" : "s"} ignored`}
         </span>

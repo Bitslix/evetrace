@@ -16,6 +16,17 @@ const raw = {
   gangRatio: 99,
   avgGangSize: 8.4,
   topLists: [{ type: "character", values: [] }],
+  topAllTime: [
+    { type: "character", data: [{ kills: 1774, characterID: 1311513768 }] },
+    {
+      type: "ship",
+      data: [
+        { kills: 199, isk: 1, shipTypeID: 11371 },
+        { kills: 188, isk: 1, shipTypeID: 624 },
+        { kills: 0, shipTypeID: 670 },
+      ],
+    },
+  ],
   rankHistory: { alltime: {} },
   rankings: {
     alltime: {
@@ -76,6 +87,11 @@ describe("trimZkbStats", () => {
     expect(s?.groups).toEqual([{ groupId: 25, d: 197, l: 41, iskD: 3087054098, iskL: 393659203 }]);
     // Oldest first, empty months dropped.
     expect(s?.months.map((m) => m.month)).toEqual(["2014-06", "2026-12"]);
+    // Lifetime ships flown on kills, without zero rows.
+    expect(s?.ships).toEqual([
+      { typeId: 11371, kills: 199 },
+      { typeId: 624, kills: 188 },
+    ]);
     expect(JSON.stringify(s)).not.toContain("topLists");
   });
 

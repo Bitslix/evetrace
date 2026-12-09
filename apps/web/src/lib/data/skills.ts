@@ -6,6 +6,8 @@ export interface SkillEstimate {
   minSp: number;
   skillCount: number;
   killmailsUsed: number;
+  /** Ship types from zKillboard's lifetime list beyond our own killmails. */
+  zkillShipTypes: number;
   oldestKillmailAt: number | null;
   newestKillmailAt: number | null;
   topTypeId: number | null;
@@ -34,7 +36,7 @@ export interface SkillEstimateView {
 export function getSkillEstimate(id: number): SkillEstimateView {
   const estimate =
     get<SkillEstimate>(
-      `select e.min_sp minSp, e.skill_count skillCount, e.killmails_used killmailsUsed,
+      `select e.min_sp minSp, e.skill_count skillCount, e.killmails_used killmailsUsed, e.zkill_ship_types zkillShipTypes,
          e.oldest_killmail_at oldestKillmailAt, e.newest_killmail_at newestKillmailAt,
          e.top_type_id topTypeId, t.name topTypeName, e.unknown_types unknownTypes, e.computed_at computedAt
        from character_skill_estimates e left join sde_types t on t.id = e.top_type_id

@@ -1,16 +1,17 @@
-import { estimateSkillFloor, type SkillData, skillClosure } from "@evetrace/analysis";
+import { estimateSkillFloor, type PvpStats, type SkillData, skillClosure } from "@evetrace/analysis";
+import { kvGet } from "../lib/kv";
 import { pMap } from "../lib/util";
 import { everefType } from "../services/everef";
 import { decodeFit, encodeFit, fittedTypeIds } from "../services/killmails";
 import { loadSkillData, sdeBuild } from "../services/skill-estimate";
 import { defineJob, JobDeferredError } from "./types";
+import { zkillStatsKey } from "./zkill-stats";
 
 /**
- * Killmails that count: the 12 months up to the pilot's newest killmail, at most 1000. Skill
- * extractors can lower SP, so not the whole history; anchored at the newest killmail rather than
- * today, so a pilot who stopped flying still gets an estimate and it only changes with new killmails.
+ * Killmails that count: all we store for the pilot, newest first, at most this many. Lifetime like
+ * zKillboard's ship list below: a skill extractor could have taken SP since, which is rare enough
+ * for a floor; a narrow window left long-time pilots with a handful of recent killmails.
  */
-const WINDOW_DAYS = Number(process.env.SKILL_ESTIMATE_DAYS) || 365;
 const MAX_KILLMAILS = Number(process.env.SKILL_ESTIMATE_MAX_KILLMAILS) || 1000;
 /** Parallel ESI killmail fetches for losses whose fit is not stored yet. */
 const ESI_PARALLEL = 4;
@@ -31,8 +32,9 @@ interface KmRow {
 
 /**
  * On-demand (web, character page): lower bound for a character's skill points from the required
- * skills of the ships, weapons and fitted modules on their killmails of the last 12 months. Not urgent, so it never
- * takes the slots kept for page refreshes; the web enqueues it at priority 60.
+ * skills of the ships, weapons and fitted modules on their killmails, plus the ships zKillboard lists
+ * them flying on kills. Not urgent, so it never takes the slots kept for page refreshes; the web
+ * enqueues it at priority 60.
  */
 export const skillEstimate = defineJob<{ id: number }>({
   type: "skill-estimate",
@@ -44,23 +46,22 @@ export const skillEstimate = defineJob<{ id: number }>({
     if (!c.prepare("select 1 from sde_skill_ranks limit 1").get())
       return log("[skill-estimate] no skill data yet, run sde-import first");
 
-    // A pending killmail backfill brings the latest killmails: wait for it (exhausted ones don't count).
-    if (
-      c
-        .prepare("select 1 from jobs where dedupe_key = ? and attempts < max_attempts")
-        .get(`killmail-backfill:character:${id}`)
-    )
+    // A pending killmail backfill brings the latest killmails, a pending zKillboard stats fetch the
+    // lifetime ship list: wait for them (exhausted ones don't count).
+    const pending = c.prepare("select 1 from jobs where dedupe_key = ? and attempts < max_attempts");
+    if (pending.get(`killmail-backfill:character:${id}`))
       throw new JobDeferredError(30_000, `character ${id}: waiting for the killmail backfill`);
+    if (pending.get(zkillStatsKey(id)))
+      throw new JobDeferredError(30_000, `character ${id}: waiting for the zKillboard stats`);
 
     const rows = c
       .prepare(
         `select p.killmail_id id, k.hash, p.time, p.is_victim, p.ship_type_id, p.weapon_type_id, k.victim_fit
          from killmail_participants p join killmails k on k.id = p.killmail_id
          where p.character_id = ?
-           and p.time >= (select max(time) from killmail_participants where character_id = ?) - ?
          order by p.time desc, p.killmail_id desc limit ?`,
       )
-      .all(id, id, WINDOW_DAYS * 86_400, MAX_KILLMAILS) as KmRow[];
+      .all(id, MAX_KILLMAILS) as KmRow[];
 
     // Losses stored before fits were recorded: fetch once from ESI and keep the fit on the killmail.
     // In batches, newest first, so one run never holds a slot for long; fetched fits stay stored.
@@ -84,6 +85,10 @@ export const skillEstimate = defineJob<{ id: number }>({
       if (r.is_victim) for (const t of decodeFit(r.victim_fit)) types.add(t);
       else if (r.weapon_type_id) types.add(r.weapon_type_id);
     }
+    // zKillboard's lifetime list of ships flown on kills reaches far past the killmails we store.
+    const zkill = kvGet<{ stats: PvpStats | null }>(db, zkillStatsKey(id))?.stats?.ships ?? [];
+    const zkillOnly = zkill.filter((s) => !types.has(s.typeId)).map((s) => s.typeId);
+    for (const t of zkillOnly) types.add(t);
 
     const base = loadSkillData(db);
     let data: SkillData = base;
@@ -129,11 +134,11 @@ export const skillEstimate = defineJob<{ id: number }>({
     const floor = estimateSkillFloor(types, data, (t) => inSde.has(t) || fromRef.has(t));
     const times = rows.map((r) => r.time);
     c.prepare(
-      `insert into character_skill_estimates (character_id, min_sp, skill_count, killmails_used, oldest_killmail_at,
-         newest_killmail_at, top_type_id, unknown_types, sde_build, computed_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+      `insert into character_skill_estimates (character_id, min_sp, skill_count, killmails_used, zkill_ship_types,
+         oldest_killmail_at, newest_killmail_at, top_type_id, unknown_types, sde_build, computed_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
        on conflict(character_id) do update set min_sp = excluded.min_sp, skill_count = excluded.skill_count,
-         killmails_used = excluded.killmails_used, oldest_killmail_at = excluded.oldest_killmail_at,
+         killmails_used = excluded.killmails_used, zkill_ship_types = excluded.zkill_ship_types, oldest_killmail_at = excluded.oldest_killmail_at,
          newest_killmail_at = excluded.newest_killmail_at, top_type_id = excluded.top_type_id,
          unknown_types = excluded.unknown_types, sde_build = excluded.sde_build, computed_at = excluded.computed_at`,
     ).run(
@@ -141,6 +146,7 @@ export const skillEstimate = defineJob<{ id: number }>({
       floor.minSp,
       floor.skillCount,
       rows.length,
+      zkillOnly.length,
       times.length ? Math.min(...times) : null,
       times.length ? Math.max(...times) : null,
       floor.topTypeId,
