@@ -44,3 +44,22 @@ export function allianceLogoUrl(allianceId: number, size: 32 | 64 | 128 = 128): 
 export function typeIconUrl(typeId: number, size: 32 | 64 = 64): string {
   return `${IMAGE_BASE}/types/${typeId}/icon?size=${size}`;
 }
+
+/**
+ * A name as EVE allows it, for an exact lookup on ESI (`POST /universe/ids/`): 3 to 50 characters
+ * (pilots up to 37, corporations and alliances up to 50) of letters, digits, spaces, `'`, `.`, `-`
+ * and `_`, outer spaces trimmed and inner runs collapsed. Anything else: null.
+ */
+export function lookupName(input: string): string | null {
+  const name = input.normalize("NFKC").trim().replace(/\s+/g, " ");
+  return /^[\p{L}\p{N}' .\-_]{3,50}$/u.test(name) ? name : null;
+}
+
+/** kv_cache key of an ESI name lookup; EVE names are unique regardless of case. */
+export const nameLookupKey = (name: string) => `name-lookup:${name.toLowerCase()}`;
+
+/** What a name lookup found: every pilot, corporation and alliance by exactly that name. */
+export interface NameLookup {
+  at: number;
+  hits: { kind: EntityType; id: number; name: string }[];
+}

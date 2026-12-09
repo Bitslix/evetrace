@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Db, openDb, runMigrations } from "@evetrace/db";
 import type { EsiClient } from "@evetrace/esi";
-import { DOOMHEIM_CORP_ID } from "@evetrace/shared";
+import { DOOMHEIM_CORP_ID, lookupName, nameLookupKey } from "@evetrace/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobContext } from "./context";
+import { lookupNameJob } from "./jobs/lookup-name";
 import { skillEstimate } from "./jobs/skill-estimate";
 import { JobDeferredError, type JobDefinition } from "./jobs/types";
 import { zkillStats, zkillStatsKey } from "./jobs/zkill-stats";
@@ -464,5 +465,64 @@ describe("zkill-stats", () => {
     answer({ error: "Invalid type or id" });
     await zkillStats.run({ id: 90000031 }, ctx);
     expect(stored(90000031).stats).toBeNull();
+  });
+});
+
+describe("lookup-name", () => {
+  const ok = <T>(data: T) => ({ ok: true as const, status: 200 as const, data });
+  const stored = (name: string) =>
+    JSON.parse(
+      (
+        db.$client.prepare(`select json from kv_cache where key = ?`).get(nameLookupKey(name)) as {
+          json: string;
+        }
+      ).json,
+    );
+
+  it("accepts EVE names and rejects the rest", () => {
+    expect(lookupName("  Some   Pilot ")).toBe("Some Pilot");
+    expect(lookupName("O'Neil-Smith Jr.")).toBe("O'Neil-Smith Jr.");
+    expect(lookupName("ab")).toBeNull();
+    expect(lookupName("x".repeat(51))).toBeNull();
+    expect(lookupName("drop table;")).toBeNull();
+  });
+
+  it("stores a found pilot right away and queues a refresh for a corp by the same name", async () => {
+    ctx.esi = {
+      ids: async () =>
+        ok({
+          characters: [{ id: 2_123_000_001, name: "Fresh Pilot" }],
+          corporations: [{ id: 98_700_001, name: "Fresh Pilot" }],
+        }),
+      character: async () =>
+        ok({
+          name: "Fresh Pilot",
+          birthday: "2026-12-05T10:00:00Z",
+          gender: "female",
+          race_id: 1,
+          bloodline_id: 1,
+          corporation_id: 1_000_167,
+          security_status: 0,
+        }),
+      characterCorpHistory: async () =>
+        ok([{ corporation_id: 1_000_167, record_id: 1, start_date: "2026-12-05T10:00:00Z" }]),
+    } as unknown as EsiClient;
+
+    await lookupNameJob.run({ name: "fresh pilot" }, ctx);
+
+    expect(char(2_123_000_001).name).toBe("Fresh Pilot");
+    expect(char(2_123_000_001).corporation_id).toBe(1_000_167);
+    expect(stored("Fresh Pilot").hits).toEqual([
+      { kind: "character", id: 2_123_000_001, name: "Fresh Pilot" },
+      { kind: "corporation", id: 98_700_001, name: "Fresh Pilot" },
+    ]);
+    const queued = db.$client.prepare(`select type, dedupe_key from jobs`).all();
+    expect(queued).toEqual([{ type: "refresh-corporation", dedupe_key: "refresh-corporation:98700001" }]);
+  });
+
+  it("records 'nobody' for a name EVE does not know", async () => {
+    ctx.esi = { ids: async () => ok({}) } as unknown as EsiClient;
+    await lookupNameJob.run({ name: "Nobody Here" }, ctx);
+    expect(stored("nobody here").hits).toEqual([]);
   });
 });

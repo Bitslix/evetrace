@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2Icon, SearchIcon, ShieldIcon, UserIcon } from "lucide-react";
+import { Building2Icon, GlobeIcon, LoaderCircleIcon, SearchIcon, ShieldIcon, UserIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { EntityImage } from "@/components/entity/entity-image";
@@ -14,12 +14,53 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import type { SearchHit } from "@/lib/data/search";
+import { type EsiLookup, useEsiLookup } from "@/lib/use-esi-lookup";
 
 const GROUPS = [
   { kind: "character", label: "Characters", icon: UserIcon },
   { kind: "corporation", label: "Corporations", icon: Building2Icon },
   { kind: "alliance", label: "Alliances", icon: ShieldIcon },
 ] as const;
+
+const KIND_LABEL = { character: "Pilot", corporation: "Corporation", alliance: "Alliance" } as const;
+
+/** Below the results: the name is not ours yet, so offer to ask EVE for it. */
+function LookupGroup({ lookup, go }: { lookup: EsiLookup; go: (href: string) => void }) {
+  const { name, state } = lookup;
+  if (!name) return null;
+  return (
+    <CommandGroup heading="Not in our database yet?">
+      {state.phase === "done" && state.hits.length > 0 ? (
+        state.hits.map((h) => (
+          <CommandItem
+            key={`${h.kind}-${h.id}`}
+            value={`lookup-${h.kind}-${h.id}`}
+            onSelect={() => go(`/${h.kind}/${h.id}`)}
+          >
+            <EntityImage kind={h.kind} id={h.id} size={28} />
+            <span className="min-w-0 flex-1 truncate">{h.name}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{KIND_LABEL[h.kind]}</span>
+          </CommandItem>
+        ))
+      ) : state.phase === "asking" ? (
+        <CommandItem value="lookup-asking" disabled aria-busy="true">
+          <LoaderCircleIcon className="animate-spin" />
+          Asking EVE for “{name}”…
+        </CommandItem>
+      ) : state.phase === "done" ? (
+        <CommandItem value="lookup-none" disabled>
+          <GlobeIcon />
+          EVE knows nobody called “{name}”. Type the full name exactly as in game.
+        </CommandItem>
+      ) : (
+        <CommandItem value="lookup-start" onSelect={lookup.start}>
+          <GlobeIcon />
+          {state.phase === "error" ? `Lookup failed (${state.error}), try again` : `Look up “${name}” in EVE`}
+        </CommandItem>
+      )}
+    </CommandGroup>
+  );
+}
 
 function isTyping(el: EventTarget | null) {
   return el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -73,6 +114,7 @@ export function SearchCommand() {
     router.push(href);
   };
   const numericId = /^\d{5,10}$/.test(query.trim()) ? Number(query.trim()) : null;
+  const lookup = useEsiLookup(query, hits, loading, go);
 
   return (
     <>
@@ -98,7 +140,7 @@ export function SearchCommand() {
         <Command shouldFilter={false}>
           <CommandInput placeholder="Name or ticker…" value={query} onValueChange={setQuery} />
           <CommandList>
-            {query.trim().length >= 2 && !loading && hits.length === 0 && !numericId && (
+            {query.trim().length >= 2 && !loading && hits.length === 0 && !numericId && !lookup.name && (
               <CommandEmpty>No results.</CommandEmpty>
             )}
             {query.trim().length < 2 && (
@@ -157,6 +199,7 @@ export function SearchCommand() {
                 </CommandGroup>
               );
             })}
+            {query.trim().length >= 2 && !loading && <LookupGroup lookup={lookup} go={go} />}
           </CommandList>
         </Command>
       </CommandDialog>

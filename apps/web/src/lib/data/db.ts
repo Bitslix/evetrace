@@ -218,3 +218,26 @@ export function requestActivityProfile(kind: "corporation" | "alliance", id: num
       .run(`activity-profile:${kind}:${id}`, JSON.stringify({ kind, id })),
   );
 }
+
+/** Queued name lookups; with more waiting, a click adds none (bots must not flood ESI). */
+const NAME_LOOKUP_CAP = 50;
+
+/**
+ * Ask the worker to look an exact name up in EVE (search found nobody; kv_cache
+ * `name-lookup:<name>`). Priority 5 like a visitor's refresh: someone clicked and is waiting.
+ * A job that used up its attempts is revived.
+ */
+export function requestNameLookup(name: string): void {
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+         select 'lookup-name', ?, ?, 5, unixepoch(), 3, unixepoch()
+         where (select count(*) from jobs where type = 'lookup-name') < ?
+         on conflict(dedupe_key) do update set
+           run_at = min(jobs.run_at, excluded.run_at),
+           attempts = case when jobs.attempts >= jobs.max_attempts then 0 else jobs.attempts end`,
+      )
+      .run(`lookup-name:${name.toLowerCase()}`, JSON.stringify({ name }), NAME_LOOKUP_CAP),
+  );
+}
