@@ -8,6 +8,7 @@ import {
   type CrowdMember,
   careerOverlap,
   crowdPlayers,
+  INITIAL_REST_MIN,
   isPlaceholderName,
   nameParts,
   nameSimilarity,
@@ -483,6 +484,15 @@ function nameLookalikes(id: number, name: string | null): number[] {
   if (parts.join("").length < 8) {
     if (parts.length > 1) for (const t of parts) queries.add(`"${t.replace(/"/g, "")}"`);
     else if ((parts[0] as string).length >= 4) queries.add(term((parts[0] as string).slice(0, -1)));
+  }
+  // Another first letter ("Calteriana" → "Galteriana", "Halteriana"): the index only matches from
+  // the front, so each initial is asked for as an exact word. Long parts only, as in initialSwap.
+  const long = parts.filter((t) => t.length - 1 >= INITIAL_REST_MIN && !/\d/.test(t)).slice(0, 2);
+  for (const t of long) {
+    const rest = t.slice(1).toLowerCase();
+    for (const c of "abcdefghijklmnopqrstuvwxyz")
+      if (c !== t[0]?.toLowerCase())
+        queries.add(parts.map((p) => (p === t ? `"${c}${rest.replace(/"/g, "")}"` : term(p))).join(" "));
   }
   for (const t of parts) {
     if (t.length >= 4 && !/\d/.test(t)) queries.add(term(t));

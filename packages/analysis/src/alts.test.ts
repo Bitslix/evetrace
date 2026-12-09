@@ -470,3 +470,30 @@ describe("a numbered set moving along counts as one player", () => {
     expect(folded.signals[0]?.detail).toContain("one numbered set");
   });
 });
+
+describe("another first letter", () => {
+  it("reads a long name with only the initial changed as one set", () => {
+    for (const [a, b] of [
+      ["Calteriana", "Galteriana"],
+      ["Kalterina", "Palterina"],
+      ["Py Calteriana", "Py Halteriana"],
+    ])
+      expect(nameSimilarity(a as string, b as string)).toMatchObject({ kind: "initial", value: 0.9 });
+  });
+
+  it("leaves short rhymes and other changes as weaker matches", () => {
+    expect(nameSimilarity("Mason", "Jason").kind).not.toBe("initial");
+    expect(nameSimilarity("Fighter", "Lighter").kind).not.toBe("initial");
+    expect(nameSimilarity("Calteriana", "Galterianb").kind).not.toBe("initial");
+    expect(nameSimilarity("Calteriana Smith", "Galteriana Jones").kind).not.toBe("initial");
+    expect(nameSimilarity("Catherine", "Katherine", new Set(["catherine"])).kind).not.toBe("initial");
+  });
+
+  it("backs the name with the creation date like a numbered series", () => {
+    const r = scoreAlt({ ...base, nameA: "Calteriana", nameB: "Galteriana", birthdayDeltaDays: 0.01 });
+    expect(r.signals.map((x) => x.key)).toContain("batch");
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+    const alone = scoreAlt({ ...base, nameA: "Calteriana", nameB: "Galteriana" });
+    expect(alone.score).toBeLessThan(ALT_MIN_SCORE);
+  });
+});

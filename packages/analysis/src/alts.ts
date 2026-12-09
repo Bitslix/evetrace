@@ -281,6 +281,7 @@ function numbering(parts: string[]): { stem: string; num: number | null; width: 
 
 export type NameMatch =
   | "lookalike"
+  | "initial"
   | "spelling"
   | "series"
   | "suffix"
@@ -296,6 +297,28 @@ export type NameMatch =
  * name cannot be taken twice. Lower case with every I/l as one letter.
  */
 const glyphs = (name: string) => name.normalize("NFKC").trim().replace(/I/g, "l").toLowerCase();
+
+/** A name part this long, without its first letter, is too long to rhyme by chance. */
+export const INITIAL_REST_MIN = 7;
+
+/**
+ * The same name parts except one, which differs only in its first letter and is long enough
+ * ({@link INITIAL_REST_MIN} letters after it) not to be a chance rhyme. Returns that part's index.
+ */
+export function initialSwap(pa: readonly string[], pb: readonly string[]): number | null {
+  if (pa.length !== pb.length) return null;
+  let at: number | null = null;
+  for (let i = 0; i < pa.length; i++) {
+    const x = pa[i] as string;
+    const y = pb[i] as string;
+    if (x === y) continue;
+    if (at !== null) return null;
+    if (x.length !== y.length || x.length - 1 < INITIAL_REST_MIN || /\d/.test(x) || /\d/.test(y)) return null;
+    if (x[0] === y[0] || x.slice(1) !== y.slice(1)) return null;
+    at = i;
+  }
+  return at;
+}
 
 export interface NameSimilarity {
   /** 0..1, how much the two names point at one player. */
@@ -327,6 +350,14 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
   // The same name in look-alike letters: only I and l swapped, nothing else.
   if (glyphs(a) === glyphs(b) && ca.length >= 3)
     add(0.9, "lookalike", `the same name in look-alike letters I / l (“${a}” / “${b}”)`);
+
+  // Another first letter, the rest identical: "Calteriana" / "Galteriana" / "Halteriana". A player
+  // rolling a set varies the initial so the name stays readable as one. Only long parts: short
+  // words rhyme by chance ("Mason" / "Jason", "Fighter" / "Lighter").
+  // Not where the part is a common name many players carry ("Catherine" / "Katherine").
+  const swapped = initialSwap(pa, pb);
+  if (swapped !== null && !common?.has(pa[swapped] as string) && !common?.has(pb[swapped] as string))
+    add(0.9, "initial", `the same name with another first letter (“${a}” / “${b}”)`);
 
   // Same letters, different spacing, case or punctuation: "Py Te" / "PyTe" / "py-te".
   if (ca === cb && ca.length >= 3)
@@ -486,6 +517,7 @@ const fmtGap = (days: number) =>
 /** How a name match reads at the start of a sentence. */
 const NAME_KIND: Record<NameMatch, string> = {
   lookalike: "The same name in look-alike letters",
+  initial: "The same name with another first letter",
   series: "Numbered names",
   suffix: "The same name with an addition",
   spelling: "The same name written differently",
