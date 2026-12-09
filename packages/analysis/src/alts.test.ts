@@ -5,6 +5,7 @@ import {
   type AltFeatures,
   altLevel,
   careerOverlap,
+  crowdPlayers,
   levenshtein,
   nameSimilarity,
   scoreAlt,
@@ -417,5 +418,55 @@ describe("separate careers", () => {
     expect(apart.signals.map((x) => x.key)).toContain("apart");
     expect(apart.score).toBeLessThan(follower.score);
     expect(follower.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+});
+
+describe("a numbered set moving along counts as one player", () => {
+  const day = Date.UTC(2026, 9, 23) / 1000;
+  const set = Array.from({ length: 12 }, (_, i) => ({
+    id: 2124799810 + i,
+    name: `zyc${String(i + 1).padStart(3, "0")}`,
+    birthday: day + 47_000 + i * 120,
+  }));
+  const main = { id: 2124799649, name: "yuchen001", birthday: day + 39_000 };
+
+  it("folds characters with numbered names created the same day", () => {
+    expect(crowdPlayers([main, ...set])).toBe(2);
+  });
+
+  it("keeps a squad with unrelated names as separate players", () => {
+    const squad = ["Kraygorn Maulerant", "Zorbo Thelonious", "Py Te", "Aria Voss"].map((name, i) => ({
+      id: 2124000000 + i * 50,
+      name,
+      birthday: day + i * 60,
+    }));
+    expect(crowdPlayers(squad)).toBe(4);
+  });
+
+  it("does not fold a series rolled on different days (a name sold on or reused)", () => {
+    const spread = set.slice(0, 3).map((c, i) => ({ ...c, birthday: day + i * 10 * 86_400 }));
+    expect(crowdPlayers(spread)).toBe(3);
+  });
+
+  it("lifts the group discount for a main moving with its numbered set", () => {
+    const t = 1_790_000_000;
+    const moves = (crowd: number, batched?: number) =>
+      [0, 1, 2, 3].map((i) => ({
+        corpId: 98000001 + i,
+        join: true,
+        leave: true,
+        crowd,
+        npc: false,
+        joinTight: true,
+        leaveTight: true,
+        joinAt: t + i * 20 * 86_400,
+        leaveAt: t + (i + 1) * 20 * 86_400 - 3600,
+        ...(batched ? { batched } : {}),
+      }));
+    const squad = scoreAlt({ ...base, syncEvents: moves(14) });
+    const folded = scoreAlt({ ...base, syncEvents: moves(2, 12) });
+    expect(squad.score).toBeLessThan(ALT_MIN_SCORE);
+    expect(folded.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+    expect(folded.signals[0]?.detail).toContain("one numbered set");
   });
 });
