@@ -15,14 +15,14 @@ import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityPanel, ActivitySummary } from "@/components/activity-panel";
-import { AltList, LinkedAltList } from "@/components/alt-list";
 import { ChangeLog } from "@/components/change-log";
+import { CharacterAltsPanel } from "@/components/character-alts-panel";
 import { CharacterTimeline } from "@/components/charts/character-timeline";
 import { CorpHistoryTable } from "@/components/corp-history-table";
 import { DossierPanel, DossierTabs } from "@/components/dossier-tabs";
 import { EntityHeader } from "@/components/entity/entity-header";
 import { EntityLink } from "@/components/entity/entity-link";
-import { NetworkPanel } from "@/components/network-panel";
+import { LazyNetworkPanel } from "@/components/lazy-network-panel";
 import { OWNERSHIP_LABEL, OwnershipCard } from "@/components/ownership-card";
 import { EntityPageSkeleton } from "@/components/page-skeleton";
 import { PendingEntity } from "@/components/pending";
@@ -35,7 +35,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type ActivityData, getActivity } from "@/lib/data/activity";
-import { type AltCandidate, getAltCandidates, getLinkedAlts } from "@/lib/data/alts";
+import { getCharacterAlts } from "@/lib/data/alts";
 import { type CharacterPage, getCharacterPage } from "@/lib/data/characters";
 import {
   requestKillmailBackfill,
@@ -43,7 +43,6 @@ import {
   requestSkillEstimate,
   requestZkillStats,
 } from "@/lib/data/db";
-import { getCharacterNetwork, type Network } from "@/lib/data/network";
 import { getOwnership, type Ownership } from "@/lib/data/ownership";
 import { getPvpView, type PvpView } from "@/lib/data/pvp";
 import { getRefreshStatus } from "@/lib/data/queue";
@@ -94,11 +93,6 @@ export default function Page({ params }: PageProps<"/character/[id]">) {
   );
 }
 
-/** Alts one step further along; streamed in, as it reads the candidates' own lists. */
-async function LinkedAlts({ id }: { id: number }) {
-  return <LinkedAltList mainId={id} linked={await getLinkedAlts(id)} />;
-}
-
 async function CharacterView({ params }: { params: PageProps<"/character/[id]">["params"] }) {
   const raw = (await params).id;
   // Sync SQLite reads, job inserts and Date.now() below must stay out of the static shell.
@@ -114,11 +108,13 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
   requestKillmailBackfill("character", id);
   requestSkillEstimate(id);
   requestZkillStats(id);
-  const [timeline, activity, alts, network, ownership, wars, skills, pvp] = await Promise.all([
+  // Alts and the network are scored by the worker and fetched when their tab opens; only a count
+  // already stored is shown here (a page view queues no scoring: crawlers would flood the queue).
+  const storedAlts = getCharacterAlts(id, false);
+  const altCount = storedAlts.status === "ready" ? storedAlts.data.candidates.length : null;
+  const [timeline, activity, ownership, wars, skills, pvp] = await Promise.all([
     getCharacterTimeline(id),
     getActivity("character", id),
-    getAltCandidates(id),
-    getCharacterNetwork(id),
     getOwnership(id),
     getCharacterWars(
       id,
@@ -137,8 +133,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
       data={data}
       timeline={timeline}
       activity={activity}
-      alts={alts}
-      network={network}
+      altCount={altCount}
       ownership={ownership}
       wars={wars}
       skills={skills}
@@ -230,8 +225,7 @@ function CharacterDetails({
   data,
   timeline,
   activity,
-  alts,
-  network,
+  altCount,
   ownership,
   wars,
   skills,
@@ -240,8 +234,8 @@ function CharacterDetails({
   data: CharacterPage;
   timeline: TimelineData;
   activity: ActivityData;
-  alts: AltCandidate[];
-  network: Network;
+  /** Possible alts already scored, null when not yet. */
+  altCount: number | null;
   ownership: Ownership;
   wars: CharacterWars;
   skills: SkillEstimateView;
@@ -438,7 +432,7 @@ function CharacterDetails({
         <TabsList>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
-          <TabsTrigger value="alts">Possible alts ({alts.length})</TabsTrigger>
+          <TabsTrigger value="alts">Possible alts{altCount === null ? "" : ` (${altCount})`}</TabsTrigger>
           <TabsTrigger value="pewpew">PewPew</TabsTrigger>
           <TabsTrigger value="network">Network</TabsTrigger>
           <TabsTrigger value="history">Corporation history ({history.length})</TabsTrigger>
@@ -458,12 +452,7 @@ function CharacterDetails({
           </Card>
         </DossierPanel>
         <DossierPanel value="alts" label="Possible alts">
-          <AltList mainId={info.id} candidates={alts} />
-          {alts.length > 0 && (
-            <Suspense fallback={null}>
-              <LinkedAlts id={info.id} />
-            </Suspense>
-          )}
+          <CharacterAltsPanel id={info.id} />
         </DossierPanel>
         <DossierPanel value="activity" label="Activity">
           <ActivityPanel
@@ -477,7 +466,7 @@ function CharacterDetails({
           <PvpPanel view={pvp} characterId={info.id} />
         </DossierPanel>
         <DossierPanel value="network" label="Network">
-          <NetworkPanel data={network} />
+          <LazyNetworkPanel id={info.id} />
         </DossierPanel>
         <DossierPanel value="history" label="Corporation history">
           <Card className="py-0">

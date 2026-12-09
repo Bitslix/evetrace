@@ -1,16 +1,46 @@
+"use client";
+
 import { GitCompareArrowsIcon, InfoIcon } from "lucide-react";
 import Link from "next/link";
 import { scoreBand } from "@/components/alt-list";
 import { EntityLink } from "@/components/entity/entity-link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getCorpAltClusters } from "@/lib/data/alts";
+import { ComputedAt, WorkerError, WorkerLoading } from "@/components/worker-states";
+import type { CorpAlts } from "@/lib/data/alts";
 import { fmtNum } from "@/lib/format";
+import { useWorkerFetch } from "@/lib/use-worker-fetch";
 import { cn } from "@/lib/utils";
 
-/** Groups of current members that look like one player. Async: streams in after the page. */
-export async function CorpAltClusters({ corpId }: { corpId: number }) {
-  const { analysed, clusters } = await getCorpAltClusters(corpId);
+/**
+ * Groups of current members that look like one player, fetched when the Alt clusters tab opens
+ * (the panel mounts only then). Scoring every pair of up to 300 members takes seconds for a big
+ * corporation, so the worker does it; until it is done this asks again every few seconds.
+ */
+export function CorpAltClusters({ corpId }: { corpId: number }) {
+  const { result, pending, error, retry } = useWorkerFetch<{
+    status: "ready";
+    data: CorpAlts;
+    computedAt: number | null;
+  }>(`/api/v2/corporation/${corpId}/alt-clusters`);
+  if (result)
+    return (
+      <div className="space-y-2">
+        <ClusterList {...result.data} />
+        <ComputedAt at={result.computedAt}>Clusters scored</ComputedAt>
+      </div>
+    );
+  if (error) return <WorkerError what="the alt clusters" error={error} retry={retry} />;
+  return (
+    <WorkerLoading
+      pending={pending}
+      waiting="Analysing current members…"
+      computing="Scoring every pair of current members: a big corporation takes a moment…"
+    />
+  );
+}
+
+function ClusterList({ analysed, clusters }: CorpAlts) {
   const inClusters = clusters.reduce((s, c) => s + c.members.length, 0);
   return (
     <div className="space-y-4">

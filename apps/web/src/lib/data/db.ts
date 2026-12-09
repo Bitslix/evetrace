@@ -175,6 +175,30 @@ export function requestZkillStats(id: number): void {
   );
 }
 
+/** Queued alt scorings; with more waiting, a visit adds none (bots must not flood the queue). */
+const ALT_SCORING_CAP = 100;
+
+/**
+ * Ask the worker to score the possible alts of a character or the alt clusters of a corporation
+ * (kv_cache `alts:<kind>:<id>`). Priority 7: a visitor opened the tab and is waiting. A job that
+ * used up its attempts is revived, so one bad run does not stick.
+ */
+export function requestAltScoring(kind: "character" | "corporation", id: number): void {
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+         select 'alt-scoring', ?, ?, 7, unixepoch(), 3, unixepoch()
+         where (select count(*) from jobs where type = 'alt-scoring') < ?
+         on conflict(dedupe_key) do update set
+           priority = min(jobs.priority, excluded.priority),
+           run_at = min(jobs.run_at, excluded.run_at),
+           attempts = case when jobs.attempts >= jobs.max_attempts then 0 else jobs.attempts end`,
+      )
+      .run(`alt-scoring:${kind}:${id}`, JSON.stringify({ kind, id }), ALT_SCORING_CAP),
+  );
+}
+
 /**
  * Ask the worker for a fresh activity profile of a big corporation or alliance (kv_cache
  * `activity:<kind>:<id>`). Shares the dedupe key with the worker's 6-hourly refresh, so a visit
