@@ -21,7 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PvpView, RecentKillmail } from "@/lib/data/pvp";
-import { fmtDate, fmtDateTime, fmtIsk, fmtNum, fmtRelative } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtIsk, fmtNum } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const FETCHING: StatusCopy = {
@@ -36,16 +36,6 @@ const FETCHING: StatusCopy = {
   queuedNoun: "zKillboard requests",
   idle: "Loading the PvP record from zKillboard…",
   idleTitle: "The fetch is queued; the tab fills in once the worker is done.",
-};
-
-const UPDATING: StatusCopy = {
-  ...FETCHING,
-  failed: "update failed",
-  running: "updating…",
-  retrying: "update failed",
-  deferred: "updating · waiting",
-  queued: "updating",
-  idle: "updating…",
 };
 
 const KILL = "text-emerald-700 dark:text-emerald-400";
@@ -87,35 +77,19 @@ export function pvpSummary(p: PvpProfile): string {
  */
 export function PvpPanel({ view, characterId }: { view: PvpView; characterId: number }) {
   const { stats, fetchedAt, status } = view;
-  const busy = status.state !== "idle" && status.state !== "failed";
   const profile = pvpProfile(stats);
   const zkill = `https://zkillboard.com/character/${characterId}/`;
 
   return (
     <div className="space-y-4" data-ui="pvp-panel">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {fetchedAt !== null && (
-          <span title={fmtDateTime(fetchedAt)}>
-            Lifetime record from{" "}
-            <a
-              href={zkill}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2"
-            >
-              zKillboard
-            </a>{" "}
-            · fetched {fmtRelative(fetchedAt)}
-          </span>
-        )}
-        {(fetchedAt === null || busy) && (
-          <RefreshStatusHint status={status} copy={fetchedAt === null ? FETCHING : UPDATING} />
-        )}
-      </div>
+      {/* Only while there is nothing to show yet; a refresh of existing stats needs no notice. */}
+      {fetchedAt === null && (
+        <RefreshStatusHint status={status} copy={FETCHING} className="text-xs text-muted-foreground" />
+      )}
 
       {stats ? (
         <>
-          <Verdict profile={profile} stats={stats} />
+          <Verdict profile={profile} stats={stats} fetchedAt={fetchedAt} zkill={zkill} />
           <StatsTable stats={stats} />
           <Distribution stats={stats} categoryNames={view.categoryNames} />
           <ShipClasses stats={stats} names={view.groupNames} />
@@ -145,7 +119,17 @@ function Fact({ label, children, hint }: { label: string; children: ReactNode; h
   );
 }
 
-function Verdict({ profile: p, stats }: { profile: PvpProfile; stats: PvpStats }) {
+function Verdict({
+  profile: p,
+  stats,
+  fetchedAt,
+  zkill,
+}: {
+  profile: PvpProfile;
+  stats: PvpStats;
+  fetchedAt: number | null;
+  zkill: string;
+}) {
   return (
     <Card data-ui="pvp-verdict">
       <CardContent className="space-y-4">
@@ -153,7 +137,17 @@ function Verdict({ profile: p, stats }: { profile: PvpProfile; stats: PvpStats }
           <span className={cn("rounded-md px-2.5 py-1 text-base font-semibold", LEVEL_TONE[p.level])}>
             {PVP_LEVEL_LABEL[p.level]}
           </span>
-          <span className="text-sm text-muted-foreground">{pvpSummary(p)}</span>
+          <a
+            href={zkill}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto text-xs text-muted-foreground hover:text-foreground hover:underline"
+            title={
+              fetchedAt ? `Lifetime record from zKillboard, fetched ${fmtDateTime(fetchedAt)}` : undefined
+            }
+          >
+            zKillboard ↗
+          </a>
         </div>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <Fact label="Kills / losses">
