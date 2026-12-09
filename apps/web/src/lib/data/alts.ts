@@ -519,7 +519,11 @@ export async function getAltCandidates(id: number, limit = 30): Promise<AltCandi
   "use cache";
   cacheLife("minutes");
   cacheTag(`character:${id}`, `alts:${id}`);
+  return altCandidates(id, limit);
+}
 
+/** {@link getAltCandidates} without the cache. */
+export function altCandidates(id: number, limit = 30): AltCandidate[] {
   const main = loadProfiles([id]).get(id);
   if (!main) return [];
 
@@ -527,7 +531,7 @@ export async function getAltCandidates(id: number, limit = 30): Promise<AltCandi
   const shared = sharedKillsByGang(id, null, 40);
   const corps = sharedCorps(id, null);
   const near = nearby(id, null);
-  const cands = new Set<number>([...sync.keys(), ...shared.keys(), ...corps.keys(), ...near.keys()]);
+  const created: number[] = [];
 
   // Created within ±2 days and shared at least one player corp at some point.
   if (main.birthday)
@@ -541,13 +545,23 @@ export async function getAltCandidates(id: number, limit = 30): Promise<AltCandi
       id,
       id,
     ))
-      cands.add(r.id);
+      created.push(r.id);
 
-  // Name look-alikes first, so a long list of fleet mates cannot push them past the cap.
+  // The cap on candidates keeps the strongest sources first: look-alike names, small corps, shared
+  // kills, the same place and the creation date. Corp moves come last, strongest first: a big
+  // corp's intake can bring hundreds of characters that would otherwise crowd the others out.
+  const moved = [...sync]
+    .map(([cid, evs]) => ({ cid, w: evs.reduce((s, e) => s + 1 / Math.max(2, e.crowd), 0) }))
+    .sort((a, b) => b.w - a.w)
+    .map((x) => x.cid);
   const names = nameLookalikes(id, main.name);
-  const ids = [...new Set([...names, ...cands])].slice(0, 600);
+  const ids = [
+    ...new Set([...names, ...corps.keys(), ...shared.keys(), ...near.keys(), ...created, ...moved]),
+  ].slice(0, 600);
   const profiles = loadProfiles(ids);
-  // "Same place" for every candidate, not just the main's top 40, so A→B and B→A agree.
+  // Shared kills and "same place" for every candidate, not just the main's top 40: a candidate found
+  // through its name or corp history must not lose the kills it shares, and A→B and B→A agree.
+  const sharedAll = new Map([...shared, ...sharedKillsByGang(id, ids, ids.length)]);
   const nearAll = new Map([...near, ...nearby(id, ids, ids.length)]);
   const stints = careers([id, ...ids]);
   // A shared name part is always one of the main's, so the main's parts are all that need counting.
@@ -559,7 +573,7 @@ export async function getAltCandidates(id: number, limit = 30): Promise<AltCandi
     if (!p?.name) continue;
     const career = careerOverlap(stints.get(id) ?? [], stints.get(cid) ?? [], now);
     const s = scoreAlt(
-      features(main, p, sync.get(cid), shared.get(cid), corps.get(cid), nearAll.get(cid), career, common),
+      features(main, p, sync.get(cid), sharedAll.get(cid), corps.get(cid), nearAll.get(cid), career, common),
     );
     if (s.score < ALT_MIN_SCORE) continue;
     out.push({

@@ -497,3 +497,27 @@ describe("another first letter", () => {
     expect(alone.score).toBeLessThan(ALT_MIN_SCORE);
   });
 });
+
+describe("an alt with an unrelated name", () => {
+  it("is listed on corp history and creation alone", () => {
+    const t = 1_790_000_000;
+    const r = scoreAlt({
+      ...base,
+      nameA: "Kraygorn Maulerant",
+      nameB: "Zorbo Thelonious",
+      birthdayDeltaDays: 0.02,
+      syncEvents: [0, 1, 2].map((i) => ({
+        corpId: 98000001 + i,
+        join: true,
+        leave: false,
+        crowd: 2,
+        npc: false,
+        joinTight: true,
+        joinAt: t + i * 30 * 86_400,
+      })),
+      sharedCorps: [{ corpId: 98000009, corpName: "Holding", members: 2, overlapDays: 200, role: "ceo" }],
+    });
+    expect(nameSimilarity("Kraygorn Maulerant", "Zorbo Thelonious").kind).toBeNull();
+    expect(r.score).toBeGreaterThanOrEqual(75);
+  });
+});
