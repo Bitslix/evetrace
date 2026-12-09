@@ -396,6 +396,7 @@ the same page still cause a single refresh.
 | `db-maintenance`                           | daily              | `PRAGMA optimize`, WAL checkpoint                                                                     |
 | `discover-new-characters`                  | 15 s, production   | Probe for newly created character ids                                                                 |
 | `refresh-character/-corporation/-alliance` | on demand          | Single refresh (page visit, seed)                                                                     |
+| `lookup-name`                              | on demand          | Exact name → id on ESI when the search finds nobody ("Look up in EVE"); stores a found pilot at once  |
 | `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                                                |
 | `zkill-stats`                              | on demand          | Lifetime PvP statistics of one character from the zKillboard API (PewPew tab)                         |
 | `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails and zKillboard's ship list (needs `sde-import`) |

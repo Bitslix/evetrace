@@ -14,6 +14,7 @@ import {
 import esiStatus from "./esi-status";
 import { killmailBackfill } from "./killmail-backfill";
 import killmailFeed from "./killmail-feed";
+import { lookupNameJob } from "./lookup-name";
 import { buildStats, buildToplists, discoverNewCharacters, snapshotDaily } from "./periodic-jobs";
 import { recruitmentSync } from "./recruitment-sync";
 import sdeImport from "./sde-import";
@@ -30,6 +31,7 @@ export const jobs: JobDefinition<any>[] = [
   refreshCharacterJob,
   refreshCorporationJob,
   refreshAllianceJob,
+  lookupNameJob,
   killmailBackfill,
   zkillStats,
   activityProfile,
