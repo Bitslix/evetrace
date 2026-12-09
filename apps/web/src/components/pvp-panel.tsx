@@ -14,6 +14,7 @@ import { typeIconUrl } from "@evetrace/shared";
 import { ExternalLinkIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { EmptyState } from "@/components/empty-state";
+import { MonthlyHistory } from "@/components/pvp-monthly-history";
 import { RefreshStatusHint, type StatusCopy } from "@/components/refresh-status";
 import { SecStatus } from "@/components/sec-status";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,7 +23,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PvpView, RecentKillmail } from "@/lib/data/pvp";
 import { fmtDate, fmtDateTime, fmtIsk, fmtNum, fmtRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { zkillMonthUrl } from "@/lib/zkill";
 
 const FETCHING: StatusCopy = {
   failed: "zKillboard stats failed",
@@ -119,7 +119,7 @@ export function PvpPanel({ view, characterId }: { view: PvpView; characterId: nu
           <StatsTable stats={stats} />
           <Distribution stats={stats} categoryNames={view.categoryNames} />
           <ShipClasses stats={stats} names={view.groupNames} />
-          <MonthlyHistory stats={stats} characterId={characterId} />
+          <MonthlyHistory months={stats.months} characterId={characterId} />
         </>
       ) : (
         fetchedAt !== null && (
@@ -384,13 +384,15 @@ function Distribution({ stats, categoryNames }: { stats: PvpStats; categoryNames
       .filter(([k]) => k.startsWith("cat:"))
       .map(([key, c]) => ({ key, label: categoryNames[Number(key.slice(4))] ?? key, c }))
       .sort((a, b) => b.c.d + b.c.l - (a.c.d + a.c.l));
+    // Short sections share the first row, the long lists (up to nine bars) the second, so
+    // a row is not stretched by one long list next to three short ones.
     return [
       { title: "Timezone", rows: pick(TZ_LABELS) },
       { title: "Space", rows: pick(SPACE_LABELS) },
-      { title: "Engagement size", rows: pick([["solo", "Solo"], ...GANG_BUCKETS]) },
+      { title: "Victim category", rows: cats },
       { title: "ISK value", rows: pick(ISK_BANDS) },
       { title: "Killmail types", rows: pick(TYPES) },
-      { title: "Victim category", rows: cats },
+      { title: "Engagement size", rows: pick([["solo", "Solo"], ...GANG_BUCKETS]) },
       { title: "Faction warfare", rows: pick(FW) },
     ];
   };
@@ -471,83 +473,6 @@ function ShipClasses({ stats, names }: { stats: PvpStats; names: Record<number, 
             </li>
           ))}
         </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
-function MonthlyHistory({ stats, characterId }: { stats: PvpStats; characterId: number }) {
-  const months = [...stats.months].reverse();
-  if (months.length === 0) return null;
-  const entity = { kind: "character" as const, id: characterId };
-  let year = "";
-  return (
-    <Card className="gap-0 pb-0">
-      <CardHeader className="pb-4">
-        <CardTitle className="text-base">Monthly history</CardTitle>
-        <CardDescription>
-          Every month with a kill or loss, newest first. Click a month for zKillboard.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="max-h-[32rem] overflow-auto px-0">
-        <Table>
-          <TableHeader className="sticky top-0 bg-card">
-            <TableRow>
-              <TableHead>Month</TableHead>
-              <TableHead className="text-right">Kills</TableHead>
-              <TableHead className="text-right">Points</TableHead>
-              <TableHead className="text-right">ISK</TableHead>
-              <TableHead className="text-right">Losses</TableHead>
-              <TableHead className="text-right">Points</TableHead>
-              <TableHead className="text-right">ISK</TableHead>
-              <TableHead className="text-right">Efficiency</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody className="tabular-nums">
-            {months.flatMap((m) => {
-              const [y, mo] = m.month.split("-");
-              const rows: ReactNode[] = [];
-              if (y !== year) {
-                year = y ?? "";
-                rows.push(
-                  <TableRow key={`y${y}`} className="bg-muted/40 hover:bg-muted/40">
-                    <TableCell colSpan={8} className="py-1 font-medium">
-                      {y}
-                    </TableCell>
-                  </TableRow>,
-                );
-              }
-              const eff = share(m.iskDestroyed, m.iskDestroyed + m.iskLost);
-              rows.push(
-                <TableRow key={m.month}>
-                  <TableCell>
-                    <a
-                      href={zkillMonthUrl(entity, Number(y), Number(mo))}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:underline"
-                    >
-                      {new Date(Date.UTC(Number(y), Number(mo) - 1, 1)).toLocaleString("en-US", {
-                        month: "long",
-                        timeZone: "UTC",
-                      })}
-                    </a>
-                  </TableCell>
-                  <TableCell className={cn("text-right", KILL)}>{fmtNum(m.shipsDestroyed)}</TableCell>
-                  <TableCell className="text-right text-muted-foreground">
-                    {fmtNum(m.pointsDestroyed)}
-                  </TableCell>
-                  <TableCell className="text-right">{fmtIsk(m.iskDestroyed)}</TableCell>
-                  <TableCell className={cn("text-right", LOSS)}>{fmtNum(m.shipsLost)}</TableCell>
-                  <TableCell className="text-right text-muted-foreground">{fmtNum(m.pointsLost)}</TableCell>
-                  <TableCell className="text-right">{fmtIsk(m.iskLost)}</TableCell>
-                  <TableCell className="text-right">{(eff * 100).toFixed(1)}%</TableCell>
-                </TableRow>,
-              );
-              return rows;
-            })}
-          </TableBody>
-        </Table>
       </CardContent>
     </Card>
   );
