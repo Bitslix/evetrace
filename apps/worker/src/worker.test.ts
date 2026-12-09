@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { type Db, openDb, runMigrations } from "@evetrace/db";
 import type { EsiClient } from "@evetrace/esi";
 import { DOOMHEIM_CORP_ID } from "@evetrace/shared";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobContext } from "./context";
 import { skillEstimate } from "./jobs/skill-estimate";
 import { JobDeferredError, type JobDefinition } from "./jobs/types";
+import { zkillStats, zkillStatsKey } from "./jobs/zkill-stats";
 import { ensureEntities } from "./lib/entities";
 import { kvSet } from "./lib/kv";
 import { JobQueue } from "./queue";
@@ -415,5 +416,50 @@ describe("Runner", () => {
     await tick();
     for (const open of gates.splice(0)) open();
     await loop;
+  });
+});
+
+describe("zkill-stats", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: unknown) => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    return urls;
+  };
+  const stored = (id: number) =>
+    JSON.parse(
+      (
+        db.$client.prepare(`select json from kv_cache where key = ?`).get(zkillStatsKey(id)) as {
+          json: string;
+        }
+      ).json,
+    );
+
+  it("stores the trimmed lifetime record", async () => {
+    const urls = answer({
+      shipsDestroyed: 30,
+      shipsLost: 4,
+      labels: { "loc:lowsec": { shipsDestroyed: 30, shipsLost: 4 } },
+      topLists: [{ big: "x".repeat(1000) }],
+    });
+    await zkillStats.run({ id: 90000030 }, ctx);
+    expect(urls).toEqual(["https://zkillboard.com/api/stats/characterID/90000030/"]);
+    const { stats, at } = stored(90000030);
+    expect(at).toBeGreaterThan(0);
+    expect(stats.totals).toMatchObject({ shipsDestroyed: 30, shipsLost: 4 });
+    expect(stats.labels.alltime["loc:lowsec"]).toEqual({ d: 30, l: 4 });
+    expect(stats.topLists).toBeUndefined();
+  });
+
+  it("records 'no record' for a pilot zKillboard has nothing on", async () => {
+    answer({ error: "Invalid type or id" });
+    await zkillStats.run({ id: 90000031 }, ctx);
+    expect(stored(90000031).stats).toBeNull();
   });
 });

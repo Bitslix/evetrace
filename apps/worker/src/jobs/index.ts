@@ -19,6 +19,7 @@ import { skillEstimate } from "./skill-estimate";
 import syncAllianceList from "./sync-alliance-list";
 import type { JobDefinition } from "./types";
 import { warSync } from "./war-sync";
+import { zkillStats } from "./zkill-stats";
 
 /** Every job type the worker knows. Order = claim order in the runner loop. */
 // biome-ignore lint/suspicious/noExplicitAny: heterogeneous payload types
@@ -28,6 +29,7 @@ export const jobs: JobDefinition<any>[] = [
   refreshCorporationJob,
   refreshAllianceJob,
   killmailBackfill,
+  zkillStats,
   // ingestion
   esiStatus,
   killmailFeed,

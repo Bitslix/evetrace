@@ -61,8 +61,10 @@ old EVE Who link (`/character/…`, `/pilot/…`, `/corporation/…`) and it lan
 - **Characters** – zoomable timeline (corporations → alliances → wars → events → security status → killmail
   density), corporation history with short stays marked, risk badges (corp hopper, war dodger, character sale),
   activity heatmap in EVE time with a time zone estimate, **possible alts** with an explained score,
-  **network** (who they fly with and shoot at), **minimum skill points** estimated from the ships, weapons and
-  fitted modules on their killmails (a lower bound), change log.
+  **network** (who they fly with and shoot at), **PewPew** (lifetime PvP record from zKillboard: level for
+  recruiters, kills, losses and ranks, timezone / space / gang size, ship classes, every month, and the
+  killmails of the last 12 months), **minimum skill points** estimated from the ships, weapons and fitted
+  modules on their killmails (a lower bound), change log.
 - **Corporations** – membership over time (reconstructed and official), member lists, **flows** (Sankey: where
   members came from and went to), detected mass movements, wars, **recruitment** (description, forum adverts and
   actual joins), alt clusters among current members, activity.
@@ -81,7 +83,7 @@ old EVE Who link (`/character/…`, `/pilot/…`, `/corporation/…`) and it lan
 | Source                                                                           | Used for                                                           |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [ESI](https://esi.evetech.net/ui/) (EVE Swagger Interface)                       | Characters, corporations, alliances, histories, affiliations, wars |
-| [zKillboard](https://zkillboard.com) (R2Z2 feed and API)                         | Killmails, activity, co-pilots, discovering characters             |
+| [zKillboard](https://zkillboard.com) (R2Z2 feed and API)                         | Killmails, activity, co-pilots, discovering characters, PvP stats  |
 | [EVE Online forums](https://forums.eveonline.com)                                | Character Bazaar sale threads, recruitment adverts                 |
 | [SDE](https://developers.eveonline.com) (Static Data Export)                     | Ship types, groups, systems, regions, required skills              |
 | [EVE Ref](https://docs.everef.net/datasets/reference-data) (reference data)      | Required skills of types the current SDE no longer has             |
@@ -291,6 +293,7 @@ flowchart TB
     RCO["refresh-corporation ×5"]
     RA["refresh-alliance ×3"]
     KB["killmail-backfill ×1"]
+    ZS["zkill-stats ×1"]
   end
   subgraph SW["ESI sweeps · ×1 each"]
     direction TB
@@ -326,6 +329,7 @@ flowchart TB
   RS --> ESI
   KF --> ZK
   KB --> ZK
+  ZS --> ZK
   BZ --> FO
   RS --> FO
   classDef src fill:#e1f5ee,stroke:#0f6e56,color:#04342c;
@@ -348,6 +352,7 @@ sequenceDiagram
   V->>W: opens /corporation/123
   W->>Q: refresh-corporation:123 (priority 5)
   W->>Q: killmail-backfill (priority 6, at most once a day)
+  W->>Q: zkill-stats (characters, priority 7, at most once a day)
   W-->>V: page + "queue position 3 · about 10 s"
   loop every 3–30 s while waiting
     V->>W: router.refresh()
@@ -392,6 +397,7 @@ the same page still cause a single refresh.
 | `discover-new-characters`                  | 15 s, production   | Probe for newly created character ids                                         |
 | `refresh-character/-corporation/-alliance` | on demand          | Single refresh (page visit, seed)                                             |
 | `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                        |
+| `zkill-stats`                              | on demand          | Lifetime PvP statistics of one character from the zKillboard API (PewPew tab) |
 | `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails (needs `sde-import`)    |
 
 ### Rate limits

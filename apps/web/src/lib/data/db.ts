@@ -146,3 +146,28 @@ export function requestSkillEstimate(id: number): void {
       ),
   );
 }
+
+/** Pending zKillboard stats fetches; with more queued, a visit adds none. */
+const ZKILL_STATS_CAP = 50;
+
+/**
+ * Ask the worker for a character's lifetime PvP record from zKillboard (PewPew tab), at most once
+ * a day: the worker stores it under `zkill-stats:character:<id>` in kv_cache. Priority 7 lines it
+ * up right behind the killmail backfill (6), which shares zKillboard's one request per second.
+ * A job that used up its attempts is revived an hour later.
+ */
+export function requestZkillStats(id: number): void {
+  const key = `zkill-stats:character:${id}`;
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+       select 'zkill-stats', ?, ?, 7, unixepoch(), 3, unixepoch()
+       where not exists (select 1 from kv_cache where key = ? and updated_at > unixepoch() - 86400)
+         and (select count(*) from jobs where type = 'zkill-stats') < ?
+       on conflict(dedupe_key) do update set attempts = 0, run_at = unixepoch(), last_error = null
+         where jobs.attempts >= jobs.max_attempts and jobs.run_at < unixepoch() - 3600`,
+      )
+      .run(key, JSON.stringify({ id }), key, ZKILL_STATS_CAP),
+  );
+}
