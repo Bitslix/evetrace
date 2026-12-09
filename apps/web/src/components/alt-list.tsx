@@ -1,9 +1,9 @@
 import { ALT_MIN_SCORE, altLevel, type Signal } from "@evetrace/analysis";
-import { GitCompareArrowsIcon, InfoIcon } from "lucide-react";
+import { GitCompareArrowsIcon, InfoIcon, WaypointsIcon } from "lucide-react";
 import Link from "next/link";
 import { EntityLink } from "@/components/entity/entity-link";
 import { Badge } from "@/components/ui/badge";
-import type { AltCandidate } from "@/lib/data/alts";
+import type { AltCandidate, LinkedAlt } from "@/lib/data/alts";
 import { fmtDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -96,6 +96,66 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * Characters listed for the main's candidates but not for the main: alts of one player form such
+ * chains, and so do an alt's friends, so they carry no score of their own.
+ */
+export function LinkedAltList({ mainId, linked }: { mainId: number; linked: LinkedAlt[] }) {
+  if (linked.length === 0) return null;
+  return (
+    <section className="space-y-2 pt-4">
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <WaypointsIcon className="size-4" /> Linked through other candidates ({linked.length})
+      </h3>
+      <p className="text-xs text-muted-foreground">
+        Listed as possible alts of characters listed above, but not on their own signals with this one (the
+        direct score stays below {ALT_MIN_SCORE}). One player&apos;s alts form such chains; so do the friends
+        of an alt, so a link through one candidate says less than a direct one, and several paths more.
+      </p>
+      <ul className="flex flex-col gap-1">
+        {linked.map((c) => (
+          <li
+            key={c.id}
+            className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-muted/25 px-4 py-2.5"
+          >
+            <div className="min-w-48 flex-1">
+              <EntityLink
+                kind="character"
+                id={c.id}
+                name={c.name}
+                size={22}
+                className={cn(c.biomassed && "line-through opacity-60")}
+              />
+              <div className="truncate text-xs text-muted-foreground">
+                {c.corpName ?? "–"} · born {fmtDateTime(c.birthday)}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              via
+              {c.via.map((v) => (
+                <Badge key={v.id} variant="secondary" className="gap-1 text-[11px] font-normal">
+                  <EntityLink kind="character" id={v.id} name={v.name} size={14} />
+                  <span className="tabular-nums">
+                    {v.toMain} → {v.toLinked}
+                  </span>
+                </Badge>
+              ))}
+            </div>
+            <span className="text-xs tabular-nums text-muted-foreground">direct {c.direct}</span>
+            <Link
+              href={`/compare?ids=${[mainId, ...c.via.slice(0, 2).map((v) => v.id), c.id].join(",")}`}
+              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+              title="Compare all of them side by side"
+            >
+              <GitCompareArrowsIcon className="size-3.5" /> Compare
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

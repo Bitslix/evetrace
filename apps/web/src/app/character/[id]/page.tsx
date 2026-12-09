@@ -15,7 +15,7 @@ import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityPanel, ActivitySummary } from "@/components/activity-panel";
-import { AltList } from "@/components/alt-list";
+import { AltList, LinkedAltList } from "@/components/alt-list";
 import { ChangeLog } from "@/components/change-log";
 import { CharacterTimeline } from "@/components/charts/character-timeline";
 import { CorpHistoryTable } from "@/components/corp-history-table";
@@ -35,7 +35,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type ActivityData, getActivity } from "@/lib/data/activity";
-import { type AltCandidate, getAltCandidates } from "@/lib/data/alts";
+import { type AltCandidate, getAltCandidates, getLinkedAlts } from "@/lib/data/alts";
 import { type CharacterPage, getCharacterPage } from "@/lib/data/characters";
 import {
   requestKillmailBackfill,
@@ -92,6 +92,11 @@ export default function Page({ params }: PageProps<"/character/[id]">) {
       <CharacterView params={params} />
     </Suspense>
   );
+}
+
+/** Alts one step further along; streamed in, as it reads the candidates' own lists. */
+async function LinkedAlts({ id }: { id: number }) {
+  return <LinkedAltList mainId={id} linked={await getLinkedAlts(id)} />;
 }
 
 async function CharacterView({ params }: { params: PageProps<"/character/[id]">["params"] }) {
@@ -454,6 +459,11 @@ function CharacterDetails({
         </DossierPanel>
         <DossierPanel value="alts" label="Possible alts">
           <AltList mainId={info.id} candidates={alts} />
+          {alts.length > 0 && (
+            <Suspense fallback={null}>
+              <LinkedAlts id={info.id} />
+            </Suspense>
+          )}
         </DossierPanel>
         <DossierPanel value="activity" label="Activity">
           <ActivityPanel

@@ -589,6 +589,65 @@ export function altCandidates(id: number, limit = 30): AltCandidate[] {
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
+/** A character listed as a possible alt of one of the main's own candidates, not of the main. */
+export interface LinkedAlt {
+  id: number;
+  name: string | null;
+  corpId: number | null;
+  corpName: string | null;
+  biomassed: boolean;
+  birthday: number | null;
+  /** The main's candidates it is listed for, with both scores along the way. */
+  via: { id: number; name: string | null; toMain: number; toLinked: number }[];
+  /** Score of the direct pair, below {@link ALT_MIN_SCORE} (otherwise it would be a candidate). */
+  direct: number;
+}
+
+/** How many of the main's candidates are followed one step further. */
+const CHAIN_FROM = 10;
+const CHAIN_MAX = 15;
+
+/**
+ * Possible alts one step further: characters listed for the main's own candidates, but not for the
+ * main. Alts of one player form such chains ("Quorks" → "Py Te" → "Valerius Dominicus"); so do the
+ * friends of an alt, which is why they get no score of their own and are shown apart, with the
+ * links they hang on. More than one path, and stronger links, rank first.
+ */
+export async function getLinkedAlts(id: number): Promise<LinkedAlt[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(`character:${id}`, `alts:${id}`);
+
+  const direct = await getAltCandidates(id);
+  const listed = new Set([id, ...direct.map((c) => c.id)]);
+  const found = new Map<number, Omit<LinkedAlt, "direct">>();
+  for (const b of direct.slice(0, CHAIN_FROM))
+    for (const c of await getAltCandidates(b.id)) {
+      if (listed.has(c.id)) continue;
+      const entry = found.get(c.id) ?? {
+        id: c.id,
+        name: c.name,
+        corpId: c.corpId,
+        corpName: c.corpName,
+        biomassed: c.biomassed,
+        birthday: c.birthday,
+        via: [],
+      };
+      entry.via.push({ id: b.id, name: b.name, toMain: b.score, toLinked: c.score });
+      found.set(c.id, entry);
+    }
+  const strength = (x: Omit<LinkedAlt, "direct">) =>
+    Math.max(...x.via.map((v) => Math.min(v.toMain, v.toLinked)));
+  return [...found.values()]
+    .sort((a, b) => b.via.length - a.via.length || strength(b) - strength(a))
+    .slice(0, CHAIN_MAX)
+    .map((x) => ({
+      ...x,
+      via: x.via.sort((a, b) => Math.min(b.toMain, b.toLinked) - Math.min(a.toMain, a.toLinked)),
+      direct: scorePairs([id, x.id])[0]?.score ?? 0,
+    }));
+}
+
 export interface PairScore extends AltScore {
   a: number;
   b: number;
