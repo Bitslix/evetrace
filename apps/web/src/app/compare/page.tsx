@@ -98,7 +98,7 @@ function CompareBody({ data, now }: { data: CompareData; now: number }) {
                 .slice()
                 .sort((a, b) => b.score - a.score)
                 .map((p) => {
-                  const band = scoreBand(p.score);
+                  const band = scoreBand(p.score, p.signals);
                   return (
                     <Card key={`${p.a}:${p.b}`}>
                       <CardHeader className="flex flex-row items-center gap-3">

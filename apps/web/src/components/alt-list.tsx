@@ -1,4 +1,4 @@
-import { ALT_MIN_SCORE, altLevel, type Signal } from "@evetrace/analysis";
+import { ALT_MIN_SCORE, ALT_WEAK_SCORE, altLevel, altListed, type Signal } from "@evetrace/analysis";
 import { GitCompareArrowsIcon, InfoIcon, WaypointsIcon } from "lucide-react";
 import Link from "next/link";
 import { EntityLink } from "@/components/entity/entity-link";
@@ -14,11 +14,16 @@ const LEVEL = {
   },
   strong: { label: "strong indication", className: "bg-red-500/15 text-red-700 dark:text-red-300" },
   moderate: { label: "moderate", className: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
+  weak: { label: "weak", className: "bg-slate-500/10 text-slate-700 dark:text-slate-300" },
+  none: { label: "no indication", className: "text-muted-foreground" },
 } as const;
 
-/** Score → verdict wording; deliberately cautious. Below ALT_MIN_SCORE nothing is claimed. */
-export function scoreBand(score: number): { label: string; className: string } {
-  if (score < ALT_MIN_SCORE) return { label: "no indication", className: "text-muted-foreground" };
+/**
+ * Score → verdict wording; deliberately cautious. A weak score only counts with two independent
+ * kinds of evidence, so pass the signals where they are known; below that nothing is claimed.
+ */
+export function scoreBand(score: number, signals?: Signal[]): { label: string; className: string } {
+  if (signals && !altListed({ score, signals })) return LEVEL.none;
   return LEVEL[altLevel(score)];
 }
 
@@ -31,9 +36,10 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
           Scores combine public signals – synchronous corp moves, time together in small corps, creation date,
           shared killmails, being in the same place, active hours and similar or numbered names. They are{" "}
           <strong>indications, not proof</strong>: friends who always move and fly together look the same.
-          Candidates below {ALT_MIN_SCORE} points are not listed; flying together, the same place and similar
-          hours alone count at most 20, a similar name alone at most 30. Expand an entry to see why it was
-          listed.
+          From {ALT_MIN_SCORE} points a candidate is a moderate indication; from {ALT_WEAK_SCORE} a weak one,
+          if it rests on two independent kinds of evidence. Below that nothing is listed. Flying together, the
+          same place and similar hours count only as far as other evidence backs them, a similar name alone at
+          most 30. Expand an entry to see why it was listed.
         </p>
       </div>
       {candidates.length === 0 ? (
@@ -43,7 +49,7 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
       ) : (
         <ul className="flex flex-col gap-1">
           {candidates.map((c) => {
-            const b = scoreBand(c.score);
+            const b = scoreBand(c.score, c.signals);
             return (
               <li key={c.id} className="rounded-md bg-muted/40">
                 <details className="group">
@@ -52,7 +58,13 @@ export function AltList({ mainId, candidates }: { mainId: number; candidates: Al
                       {c.score}
                     </div>
                     <div className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden>
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${c.score}%` }} />
+                      <div
+                        className={cn(
+                          "h-full rounded-full",
+                          c.score < ALT_MIN_SCORE ? "bg-muted-foreground/50" : "bg-primary",
+                        )}
+                        style={{ width: `${c.score}%` }}
+                      />
                     </div>
                     <div className="min-w-0 flex-1">
                       <EntityLink
@@ -111,9 +123,9 @@ export function LinkedAltList({ mainId, linked }: { mainId: number; linked: Link
         <WaypointsIcon className="size-4" /> Linked through other candidates ({linked.length})
       </h3>
       <p className="text-xs text-muted-foreground">
-        Listed as possible alts of characters listed above, but not on their own signals with this one (the
-        direct score stays below {ALT_MIN_SCORE}). One player&apos;s alts form such chains; so do the friends
-        of an alt, so a link through one candidate says less than a direct one, and several paths more.
+        Listed as possible alts, at least moderately, of characters listed above at least moderately, but not
+        on their own signals with this one. One player&apos;s alts form such chains; so do the friends of an
+        alt, so a link through one candidate says less than a direct one, and several paths more.
       </p>
       <ul className="flex flex-col gap-1">
         {linked.map((c) => (

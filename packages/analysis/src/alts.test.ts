@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   ACTIVITY_ONLY_CAP,
   ALT_MIN_SCORE,
+  ALT_WEAK_SCORE,
   type AltFeatures,
   altLevel,
+  altListed,
   careerOverlap,
+  corpSizeThen,
   crowdPlayers,
+  evidenceKinds,
   levenshtein,
   nameSimilarity,
+  SIGNAL_MAX,
   scoreAlt,
 } from "./alts";
 
@@ -96,8 +101,60 @@ describe("corp mates are not alts", () => {
       hoursA: evening,
       hoursB: evening,
     });
+    // The hours come from the same killmails, so they add nothing; nor does anything else.
+    expect(r.score).toBeLessThanOrEqual(ACTIVITY_ONLY_CAP);
+    expect(r.signals.map((s) => s.key)).toEqual(["killmails"]);
+  });
+
+  it("holds flying together, the same place and similar hours at the cap together", () => {
+    const r = scoreAlt({
+      ...base,
+      sharedKills: 120,
+      sharedGangs: { small: 120, mid: 0 },
+      killmailsA: 150,
+      killmailsB: 400,
+      nearby: 30,
+      hoursA: evening,
+      hoursB: evening,
+    });
     expect(r.score).toBe(ACTIVITY_ONLY_CAP);
     expect(r.note).toMatch(/Held at/);
+  });
+
+  it("lets activity count as far as identity evidence backs it", () => {
+    const f = {
+      ...base,
+      sharedKills: 120,
+      sharedGangs: { small: 120, mid: 0 },
+      killmailsA: 150,
+      killmailsB: 400,
+      nearby: 30,
+      hoursA: evening,
+      hoursB: evening,
+    };
+    const alone = scoreAlt(f).score;
+    const backed = scoreAlt({ ...f, birthdayDeltaDays: 0.01 });
+    const creation = backed.signals.find((s) => s.key === "creation")?.points ?? 0;
+    expect(backed.score).toBeGreaterThan(alone + creation);
+  });
+
+  it("reads the shared kills against the less active character, whichever side it is", () => {
+    const f = { ...base, sharedKills: 40, sharedGangs: { small: 40, mid: 0 } };
+    const ab = scoreAlt({ ...f, killmailsA: 50, killmailsB: 500 });
+    const ba = scoreAlt({ ...f, killmailsA: 500, killmailsB: 50 });
+    expect(ab.score).toBe(ba.score);
+    expect(ab.signals.find((s) => s.key === "killmails")?.detail).toMatch(/80% of the less active/);
+  });
+
+  it("falls back to the killmails on record when B's own were never fetched", () => {
+    const r = scoreAlt({
+      ...base,
+      sharedKills: 40,
+      sharedGangs: { small: 40, mid: 0 },
+      killmailsA: 500,
+      killmailsB: null,
+    });
+    expect(r.signals.find((s) => s.key === "killmails")?.detail).toMatch(/killmails on record/);
   });
 
   it("small gangs weigh more than fleets", () => {
@@ -121,8 +178,46 @@ describe("group moves", () => {
 });
 
 describe("altLevel", () => {
-  it("splits listed scores into three steps", () => {
+  it("splits scores into four steps and a hidden fifth", () => {
     expect([40, 55, 75].map(altLevel)).toEqual(["moderate", "strong", "very-strong"]);
+    expect([ALT_WEAK_SCORE, ALT_MIN_SCORE - 1].map(altLevel)).toEqual(["weak", "weak"]);
+    expect([0, ALT_WEAK_SCORE - 1].map(altLevel)).toEqual(["none", "none"]);
+  });
+});
+
+describe("altListed", () => {
+  const sig = (
+    key: "corp" | "sync" | "killmails" | "nearby" | "timezone" | "name" | "batch",
+    points: number,
+  ) => ({
+    key,
+    label: key,
+    points,
+    max: SIGNAL_MAX[key],
+    detail: "",
+  });
+
+  it("lists every moderate score", () => {
+    expect(altListed({ score: ALT_MIN_SCORE, signals: [sig("corp", ALT_MIN_SCORE)] })).toBe(true);
+  });
+
+  it("lists a weak score only on two independent kinds of evidence", () => {
+    expect(altListed({ score: 34, signals: [sig("corp", 34)] })).toBe(false);
+    expect(altListed({ score: 34, signals: [sig("corp", 16), sig("sync", 19)] })).toBe(true);
+  });
+
+  it("counts a name and its batch, or the activity signals, as one kind each", () => {
+    expect(evidenceKinds([sig("name", 15), sig("batch", 15)])).toBe(1);
+    expect(evidenceKinds([sig("killmails", 10), sig("nearby", 8), sig("timezone", 6)])).toBe(1);
+    expect(altListed({ score: 32, signals: [sig("name", 16), sig("batch", 16)] })).toBe(false);
+  });
+
+  it("ignores a kind of evidence that carries hardly any points", () => {
+    expect(altListed({ score: 33, signals: [sig("corp", 30), sig("sync", 3)] })).toBe(false);
+  });
+
+  it("never lists below the weak level", () => {
+    expect(altListed({ score: ALT_WEAK_SCORE - 1, signals: [sig("corp", 15), sig("sync", 14)] })).toBe(false);
   });
 });
 
@@ -166,6 +261,31 @@ describe("small corps together", () => {
     expect(r.signals[0]?.key).toBe("corp");
   });
 
+  it("judges a corp by its size back then, once it was public", () => {
+    // Down to five members today, but dozens passed through while both were there: a PvP corp.
+    const pvp = { ...corp(5, 300), passed: 39, peers: 26 };
+    expect(corpSizeThen(pvp)).toBe(39);
+    expect(scoreAlt({ ...base, sharedCorps: [pvp] }).signals).toEqual([]);
+    expect(scoreAlt({ ...base, sharedCorps: [corp(5, 300)] }).score).toBeGreaterThan(0);
+    // Many at a time, even if few different ones.
+    expect(corpSizeThen({ ...corp(2, 300), passed: 14, peers: 12 })).toBe(12);
+  });
+
+  it("counts the size back then even from incomplete records", () => {
+    // Five today; the records known show about nine players at a time back then. Records can miss
+    // members but never invent them, so nine is the lower bound.
+    expect(corpSizeThen({ ...corp(5, 222), passed: 14, peers: 8.9 })).toBe(9);
+    const then = scoreAlt({ ...base, sharedCorps: [{ ...corp(5, 222), passed: 14, peers: 8.9 }] }).score;
+    expect(then).toBeLessThan(scoreAlt({ ...base, sharedCorps: [corp(5, 222)] }).score);
+  });
+
+  it("keeps a player's own corp small: its size is counted in players", () => {
+    // A holding corp: a dozen characters over the years, two or three players at a time.
+    const holding = { ...corp(2, 900, "ceo"), passed: 12, peers: 2.5 };
+    expect(corpSizeThen(holding)).toBe(3);
+    expect(scoreAlt({ ...base, sharedCorps: [holding] }).score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+
   it("a big corp says nothing, a fresh member of a tiny one little", () => {
     expect(scoreAlt({ ...base, sharedCorps: [corp(40, 3650, "ceo")] }).signals).toEqual([]);
     expect(scoreAlt({ ...base, sharedCorps: [corp(3, 7)] }).score).toBeLessThan(ALT_MIN_SCORE);
@@ -185,6 +305,23 @@ describe("small corps together", () => {
     expect(scoreAlt({ ...base, syncEvents: ev(true) }).score).toBeGreaterThan(
       scoreAlt({ ...base, syncEvents: ev(false) }).score,
     );
+  });
+
+  it("moves that never fall within minutes count for little more than half", () => {
+    const loose = scoreAlt({
+      ...base,
+      syncEvents: Array.from({ length: 4 }, (_, i) => ({
+        ...sync(98000001 + i),
+        joinTight: false,
+        leaveTight: false,
+      })),
+    });
+    const unknown = scoreAlt({
+      ...base,
+      syncEvents: Array.from({ length: 4 }, (_, i) => sync(98000001 + i)),
+    });
+    expect(loose.score).toBeLessThan(unknown.score * 0.6);
+    expect(loose.signals[0]?.detail).toMatch(/never within minutes/);
   });
 });
 
@@ -515,9 +652,231 @@ describe("an alt with an unrelated name", () => {
         joinTight: true,
         joinAt: t + i * 30 * 86_400,
       })),
-      sharedCorps: [{ corpId: 98000009, corpName: "Holding", members: 2, overlapDays: 200, role: "ceo" }],
+      sharedCorps: [{ corpId: 98000009, corpName: "Holding", members: 2, overlapDays: 800, role: "ceo" }],
     });
     expect(nameSimilarity("Kraygorn Maulerant", "Zorbo Thelonious").kind).toBeNull();
     expect(r.score).toBeGreaterThanOrEqual(75);
+  });
+});
+
+describe("A→B reads the same as B→A", () => {
+  const swap = (f: AltFeatures): AltFeatures => ({
+    ...f,
+    nameA: f.nameB,
+    nameB: f.nameA,
+    killmailsA: f.killmailsB ?? f.killmailsBOnRecord ?? 0,
+    killmailsAKnown: f.killmailsB !== null,
+    killmailsB: f.killmailsAKnown === false ? null : f.killmailsA,
+    killmailsBOnRecord: f.killmailsA,
+    hoursA: f.hoursB,
+    hoursB: f.hoursA,
+  });
+  const evening = flat.map((_, h) => (h >= 18 && h <= 22 ? 10 : 0));
+
+  it("when neither side's own killmails were fetched", () => {
+    const f: AltFeatures = {
+      ...base,
+      sharedKills: 11,
+      sharedGangs: { small: 11, mid: 0 },
+      killmailsA: 254,
+      killmailsAKnown: false,
+      killmailsB: null,
+      killmailsBOnRecord: 14,
+      hoursA: evening,
+      hoursB: evening,
+    };
+    expect(scoreAlt(f).score).toBe(scoreAlt(swap(f)).score);
+    expect(scoreAlt(f).signals.find((s) => s.key === "killmails")?.detail).toMatch(
+      /4% of the killmails on record/,
+    );
+  });
+
+  it("when one side's stint matches two of the other's", () => {
+    const t = 1_700_000_000;
+    // A: one stint, joined and left; B: left and rejoined in between, so two stints.
+    const one = [
+      {
+        corpId: 98000001,
+        join: true,
+        leave: true,
+        crowd: 2,
+        joinCrowd: 2,
+        leaveCrowd: 4,
+        npc: false,
+        joinAt: t,
+        leaveAt: t + 90 * 86_400,
+      },
+    ];
+    const two = [
+      { corpId: 98000001, join: true, leave: false, crowd: 2, joinCrowd: 2, npc: false, joinAt: t },
+      {
+        corpId: 98000001,
+        join: false,
+        leave: true,
+        crowd: 4,
+        leaveCrowd: 4,
+        npc: false,
+        leaveAt: t + 90 * 86_400,
+      },
+    ];
+    expect(scoreAlt({ ...base, syncEvents: one }).score).toBe(scoreAlt({ ...base, syncEvents: two }).score);
+  });
+});
+
+describe("friends are not alts, alts follow", () => {
+  const t = 1_400_000_000;
+  const moves = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      corpId: 98000001 + i,
+      join: true,
+      leave: i === 0,
+      crowd: 2,
+      npc: false,
+      joinTight: true,
+      leaveTight: i === 0 ? true : undefined,
+      joinAt: t + i * 200 * 86_400,
+      leaveAt: i === 0 ? t + 100 * 86_400 : undefined,
+    }));
+
+  it("a few moves together count less when the careers ran apart", () => {
+    // Two friends, sixteen years in player corps, in the same corp a fifth of that time.
+    const friends = scoreAlt({
+      ...base,
+      syncEvents: moves(2),
+      career: { bothDays: 5800, togetherDays: 1160, sharedCorps: 1 },
+    });
+    const close = scoreAlt({
+      ...base,
+      syncEvents: moves(2),
+      career: { bothDays: 5800, togetherDays: 4000, sharedCorps: 1 },
+    });
+    expect(friends.signals.find((s) => s.key === "sync")?.points ?? 0).toBeLessThan(
+      (close.signals.find((s) => s.key === "sync")?.points ?? 0) * 0.75,
+    );
+    expect(friends.signals.find((s) => s.key === "sync")?.detail).toMatch(/separate corps/);
+    expect(altListed(friends)).toBe(false);
+  });
+
+  it("the same corps along the way count from four on", () => {
+    const career = (sharedCorps: number) => ({ bothDays: 5000, togetherDays: 3500, sharedCorps });
+    const once = moves(1);
+    expect(
+      scoreAlt({ ...base, syncEvents: once, career: career(3) }).signals.map((s) => s.key),
+    ).not.toContain("path");
+    const four = scoreAlt({ ...base, syncEvents: once, career: career(4) }).signals.find(
+      (s) => s.key === "path",
+    );
+    const many = scoreAlt({ ...base, syncEvents: once, career: career(9) }).signals.find(
+      (s) => s.key === "path",
+    );
+    expect(four?.points).toBeGreaterThan(0);
+    expect(many?.points).toBe(15);
+    // The path alone lists nobody.
+    expect(altListed(scoreAlt({ ...base, career: career(9) }))).toBe(false);
+  });
+
+  it("a friend following from corp to corp, never within minutes, counts little", () => {
+    const career = { bothDays: 5600, togetherDays: 4600, sharedCorps: 6 };
+    const follow = Array.from({ length: 2 }, (_, i) => ({
+      corpId: 98000001 + i,
+      join: true,
+      leave: false,
+      crowd: 2,
+      npc: false,
+      joinTight: false,
+      joinAt: t + i * 200 * 86_400,
+    }));
+    const r = scoreAlt({
+      ...base,
+      syncEvents: follow,
+      career,
+      birthdayDeltaDays: 1.1,
+      // Two friends' corp of two, for two and a half months.
+      sharedCorps: [{ corpId: 98000009, corpName: "Friends", members: 2, overlapDays: 77, role: "creator" }],
+    });
+    const path = r.signals.find((s) => s.key === "path");
+    expect(path?.points).toBeLessThan(6);
+    expect(path?.detail).toMatch(/never moving within minutes/);
+    expect(altListed(r)).toBe(false);
+  });
+
+  it("a follower through five corps, moving within minutes, is listed", () => {
+    const r = scoreAlt({
+      ...base,
+      syncEvents: moves(3),
+      career: { bothDays: 5700, togetherDays: 4200, sharedCorps: 5 },
+      sharedCorps: [
+        {
+          corpId: 98000009,
+          corpName: "Main corp",
+          members: 15,
+          peers: 16,
+          passed: 20,
+          overlapDays: 3800,
+          role: "ceo",
+        },
+      ],
+    });
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+});
+
+describe("careerOverlap", () => {
+  it("counts the different corps shared for at least a week", () => {
+    const d = 86_400;
+    const a = [
+      { corporationId: 98000001, start: 0, end: 30 * d },
+      { corporationId: 98000002, start: 30 * d, end: 60 * d },
+      { corporationId: 98000003, start: 60 * d, end: 61 * d },
+      { corporationId: 1_000_125, start: 61 * d, end: 90 * d },
+    ];
+    const b = [
+      { corporationId: 98000001, start: 10 * d, end: 30 * d },
+      { corporationId: 98000002, start: 30 * d, end: 60 * d },
+      { corporationId: 98000003, start: 60 * d, end: 61 * d },
+      { corporationId: 1_000_125, start: 61 * d, end: 90 * d },
+    ];
+    // The one-day corp is too brief, the NPC corp no player corp.
+    expect(careerOverlap(a, b, 100 * d).sharedCorps).toBe(2);
+  });
+});
+
+describe("corp mates fly together", () => {
+  const sig = (key: "corp" | "sync" | "path" | "killmails" | "nearby" | "name", points: number) => ({
+    key,
+    label: key,
+    points,
+    max: SIGNAL_MAX[key],
+    detail: "",
+  });
+
+  it("flying together adds no kind of evidence next to a shared corp", () => {
+    expect(evidenceKinds([sig("corp", 22), sig("killmails", 6), sig("nearby", 6)])).toBe(1);
+    expect(altListed({ score: 34, signals: [sig("corp", 22), sig("killmails", 6), sig("nearby", 6)] })).toBe(
+      false,
+    );
+  });
+
+  it("but does next to a similar name", () => {
+    expect(evidenceKinds([sig("name", 23), sig("nearby", 6)])).toBe(2);
+  });
+
+  it("counts the shared corps once: as the path, not again as more small corps", () => {
+    const corps = [
+      { corpId: 1, corpName: "A", members: 7, overlapDays: 30, role: "creator" as const },
+      { corpId: 2, corpName: "B", members: 5, overlapDays: 200, role: null },
+    ];
+    const onPath = scoreAlt({
+      ...base,
+      sharedCorps: corps,
+      career: { bothDays: 3000, togetherDays: 2000, sharedCorps: 4 },
+    });
+    const offPath = scoreAlt({
+      ...base,
+      sharedCorps: corps,
+      career: { bothDays: 3000, togetherDays: 2000, sharedCorps: 2 },
+    });
+    const corpPts = (r: typeof onPath) => r.signals.find((s) => s.key === "corp")?.points ?? 0;
+    expect(corpPts(onPath)).toBeLessThan(corpPts(offPath));
   });
 });

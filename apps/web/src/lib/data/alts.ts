@@ -3,6 +3,7 @@ import {
   ALT_MIN_SCORE,
   type AltFeatures,
   type AltScore,
+  altListed,
   type CareerStint,
   CROWD_FOLD_MAX,
   type CrowdMember,
@@ -132,13 +133,18 @@ export function syncEventsMany(
     tight: number;
     brief: number;
     at: number;
+    lo: number;
+    hi: number;
   }>(
     `select m.character_id main, o.character_id other, m.corporation_id corp, m.record_id rid, 'j' kind,
             (select count(distinct x.character_id) from char_corp_history x
-              where x.corporation_id = m.corporation_id and x.start_date between m.start_date - ${WINDOW} and m.start_date + ${WINDOW}) crowd,
+              where x.corporation_id = m.corporation_id
+                and x.start_date between min(m.start_date, o.start_date) - ${WINDOW} and max(m.start_date, o.start_date) + ${WINDOW}) crowd,
             (select count(distinct x.character_id) from char_corp_history x
-              where x.corporation_id = m.corporation_id and x.start_date between m.start_date - ${TIGHT} and m.start_date + ${TIGHT}) tcrowd,
-            abs(o.start_date - m.start_date) <= ${TIGHT} tight, ${BRIEF_BOTH} brief, m.start_date at
+              where x.corporation_id = m.corporation_id
+                and x.start_date between min(m.start_date, o.start_date) - ${TIGHT} and max(m.start_date, o.start_date) + ${TIGHT}) tcrowd,
+            abs(o.start_date - m.start_date) <= ${TIGHT} tight, ${BRIEF_BOTH} brief, m.start_date at,
+            min(m.start_date, o.start_date) lo, max(m.start_date, o.start_date) hi
      from char_corp_history m
      join char_corp_history o on o.corporation_id = m.corporation_id and o.character_id != m.character_id
        and o.start_date between m.start_date - ${WINDOW} and m.start_date + ${WINDOW}
@@ -146,10 +152,13 @@ export function syncEventsMany(
      union all
      select m.character_id, o.character_id, m.corporation_id, m.record_id, 'l',
             (select count(distinct x.character_id) from char_corp_history x
-              where x.corporation_id = m.corporation_id and x.end_date between m.end_date - ${WINDOW} and m.end_date + ${WINDOW}),
+              where x.corporation_id = m.corporation_id
+                and x.end_date between min(m.end_date, o.end_date) - ${WINDOW} and max(m.end_date, o.end_date) + ${WINDOW}),
             (select count(distinct x.character_id) from char_corp_history x
-              where x.corporation_id = m.corporation_id and x.end_date between m.end_date - ${TIGHT} and m.end_date + ${TIGHT}),
-            abs(o.end_date - m.end_date) <= ${TIGHT}, ${BRIEF_BOTH}, m.end_date
+              where x.corporation_id = m.corporation_id
+                and x.end_date between min(m.end_date, o.end_date) - ${TIGHT} and max(m.end_date, o.end_date) + ${TIGHT}),
+            abs(o.end_date - m.end_date) <= ${TIGHT}, ${BRIEF_BOTH}, m.end_date,
+            min(m.end_date, o.end_date), max(m.end_date, o.end_date)
      from char_corp_history m
      join char_corp_history o on o.corporation_id = m.corporation_id and o.character_id != m.character_id
        and o.end_date between m.end_date - ${WINDOW} and m.end_date + ${WINDOW}
@@ -158,8 +167,8 @@ export function syncEventsMany(
     ...args,
   );
   const byMain = new Map<number, Map<number, Map<number, SyncEvent>>>();
-  /** The window each event's crowd was counted in, so it can be folded by player afterwards. */
-  const crowdWindow = new Map<SyncEvent, string>();
+  /** The window each move's crowd was counted in, so it can be folded by player afterwards. */
+  const crowdWindow = new Map<SyncEvent, { j?: string; l?: string }>();
   for (const r of rows) {
     let byOther = byMain.get(r.main);
     if (!byOther) {
@@ -178,23 +187,33 @@ export function syncEventsMany(
       crowd: Number.POSITIVE_INFINITY,
       npc: false,
     };
+    // A move within minutes is measured against who else moved within those minutes: in a big corp
+    // dozens join over two days, but two characters accepted in the same minute stand out. The
+    // window spans both moves, and a move is dated by the first of the two, so A→B and B→A agree.
+    const crowd = r.tight ? r.tcrowd : r.crowd;
+    const win = r.tight ? TIGHT : WINDOW;
+    const key = `${r.corp}:${r.kind}:${r.lo - win}:${r.hi + win}`;
+    const keys = crowdWindow.get(e) ?? {};
     if (r.kind === "j") {
       e.join = true;
-      e.joinAt = r.at;
+      e.joinAt = r.lo;
       e.joinTight = Boolean(e.joinTight) || Boolean(r.tight);
+      if (crowd < (e.joinCrowd ?? Number.POSITIVE_INFINITY)) {
+        e.joinCrowd = crowd;
+        keys.j = key;
+      }
     } else {
       e.leave = true;
-      e.leaveAt = r.at;
+      e.leaveAt = r.lo;
       e.leaveTight = Boolean(e.leaveTight) || Boolean(r.tight);
+      if (crowd < (e.leaveCrowd ?? Number.POSITIVE_INFINITY)) {
+        e.leaveCrowd = crowd;
+        keys.l = key;
+      }
     }
+    e.crowd = Math.min(e.joinCrowd ?? Number.POSITIVE_INFINITY, e.leaveCrowd ?? Number.POSITIVE_INFINITY);
+    crowdWindow.set(e, keys);
     e.brief = Boolean(r.brief);
-    // A move within minutes is measured against who else moved within those minutes: in a big corp
-    // dozens join over two days, but two characters accepted in the same minute stand out.
-    const crowd = r.tight ? r.tcrowd : r.crowd;
-    if (crowd < e.crowd) {
-      e.crowd = crowd;
-      crowdWindow.set(e, `${r.corp}:${r.kind}:${r.at}:${r.tight ? TIGHT : WINDOW}`);
-    }
     evs.set(r.rid, e);
   }
   foldCrowds(crowdWindow);
@@ -208,13 +227,17 @@ export function syncEventsMany(
  * moving along counts once (see {@link crowdPlayers}). Only crowds of three to
  * {@link CROWD_FOLD_MAX}: a pair needs no folding, a big intake is many players anyway.
  */
-function foldCrowds(windows: Map<SyncEvent, string>): void {
+function foldCrowds(windows: Map<SyncEvent, { j?: string; l?: string }>): void {
   const keys = new Set<string>();
-  for (const [e, key] of windows) if (e.crowd >= 3 && e.crowd <= CROWD_FOLD_MAX) keys.add(key);
+  const foldable = (n: number | undefined) => n !== undefined && n >= 3 && n <= CROWD_FOLD_MAX;
+  for (const [e, w] of windows) {
+    if (w.j && foldable(e.joinCrowd)) keys.add(w.j);
+    if (w.l && foldable(e.leaveCrowd)) keys.add(w.l);
+  }
   if (keys.size === 0) return;
   const crowds = new Map<string, number[]>();
   for (const key of keys) {
-    const [corp, kind, at, win] = key.split(":");
+    const [corp, kind, from, to] = key.split(":");
     const col = kind === "j" ? "start_date" : "end_date";
     crowds.set(
       key,
@@ -222,8 +245,8 @@ function foldCrowds(windows: Map<SyncEvent, string>): void {
         `select distinct character_id id from char_corp_history
          where corporation_id = ? and ${col} between ? and ?`,
         Number(corp),
-        Number(at) - Number(win),
-        Number(at) + Number(win),
+        Number(from),
+        Number(to),
       ).map((r) => r.id),
     );
   }
@@ -240,11 +263,17 @@ function foldCrowds(windows: Map<SyncEvent, string>): void {
   const players = new Map<string, number>();
   for (const [key, crowd] of crowds)
     players.set(key, crowdPlayers(crowd.map((id) => members.get(id) ?? { id, name: null, birthday: null })));
-  for (const [e, key] of windows) {
-    const p = players.get(key);
-    if (p === undefined || p >= e.crowd) continue;
-    e.batched = e.crowd - Math.max(2, p);
-    e.crowd = Math.max(2, p);
+  for (const [e, w] of windows) {
+    for (const kind of ["j", "l"] as const) {
+      const key = w[kind];
+      const crowd = kind === "j" ? e.joinCrowd : e.leaveCrowd;
+      const p = key === undefined ? undefined : players.get(key);
+      if (p === undefined || crowd === undefined || p >= crowd) continue;
+      e.batched = Math.max(e.batched ?? 0, crowd - Math.max(2, p));
+      if (kind === "j") e.joinCrowd = Math.max(2, p);
+      else e.leaveCrowd = Math.max(2, p);
+    }
+    e.crowd = Math.min(e.joinCrowd ?? Number.POSITIVE_INFINITY, e.leaveCrowd ?? Number.POSITIVE_INFINITY);
   }
 }
 
@@ -308,17 +337,32 @@ export function sharedKillsByGang(
 function sharedCorps(mainId: number, others: number[] | null): Map<number, SharedCorp[]> {
   const restrict = others ? `and o.character_id in (${list(others)})` : "";
   const out = new Map<number, SharedCorp[]>();
+  const ratios = new Map<number, number>();
+  const ratioOf = (corp: number) => ratios.get(corp) ?? ratios.set(corp, playerRatio(corp)).get(corp) ?? 1;
   for (const r of all<{
     other: number;
     corpId: number;
     corpName: string | null;
     members: number;
     overlap: number;
+    peers: number;
+    passed: number;
     role: SharedCorp["role"];
   }>(
     `select o.character_id other, c.id corpId, c.name corpName, c.member_count_esi members,
             sum(max(0, min(coalesce(m.end_date, unixepoch()), coalesce(o.end_date, unixepoch()))
                        - max(m.start_date, o.start_date))) overlap,
+            max((select sum(min(coalesce(x.end_date, unixepoch()), min(coalesce(m.end_date, unixepoch()), coalesce(o.end_date, unixepoch())))
+                            - max(x.start_date, max(m.start_date, o.start_date)))
+                 from char_corp_history x
+                 where x.corporation_id = m.corporation_id and x.is_deleted = 0
+                   and x.start_date < min(coalesce(m.end_date, unixepoch()), coalesce(o.end_date, unixepoch()))
+                   and coalesce(x.end_date, unixepoch()) > max(m.start_date, o.start_date))
+                * 1.0 / max(1, min(coalesce(m.end_date, unixepoch()), coalesce(o.end_date, unixepoch())) - max(m.start_date, o.start_date))) peers,
+            max((select count(distinct x.character_id) from char_corp_history x
+                 where x.corporation_id = m.corporation_id and x.is_deleted = 0
+                   and x.start_date < min(coalesce(m.end_date, unixepoch()), coalesce(o.end_date, unixepoch()))
+                   and coalesce(x.end_date, unixepoch()) > max(m.start_date, o.start_date))) passed,
             case when c.ceo_id in (m.character_id, o.character_id) then 'ceo'
                  when c.creator_id in (m.character_id, o.character_id) then 'creator' end role
      from char_corp_history m
@@ -333,17 +377,36 @@ function sharedCorps(mainId: number, others: number[] | null): Map<number, Share
     mainId,
     ...(others ?? []),
   )) {
+    // Counted in players: a set of one player's alts in their own corp is no crowd.
+    const ratio = (r.peers ?? 0) > r.members ? ratioOf(r.corpId) : 1;
     const arr = out.get(r.other) ?? [];
     arr.push({
       corpId: r.corpId,
       corpName: r.corpName,
       members: r.members,
+      peers: (r.peers ?? 0) * ratio,
+      passed: Math.round((r.passed ?? 0) * ratio),
       overlapDays: r.overlap / DAY,
       role: r.role,
     });
     out.set(r.other, arr);
   }
   return out;
+}
+
+/**
+ * Players per character among everyone on record in a corp: below 1 when numbered sets created the
+ * same day passed through (see {@link crowdPlayers}). A corp with a long public history counts 1.
+ */
+function playerRatio(corpId: number): number {
+  const members = all<CrowdMember>(
+    `select c.id, c.name, c.birthday from characters c
+     where c.id in (select character_id from char_corp_history where corporation_id = ?)
+     limit ${CROWD_FOLD_MAX + 1}`,
+    corpId,
+  );
+  if (members.length < 3 || members.length > CROWD_FOLD_MAX) return 1;
+  return crowdPlayers(members) / members.length;
 }
 
 /** Corp stints per character, for the separate-careers check. */
@@ -369,7 +432,9 @@ const NEARBY_KILLMAILS = 2000;
 /**
  * Occasions (system, half hour) on which another character shows up on a different small-gang
  * killmail (≤ 15 attackers) in the same system within 30 minutes of the main, on the same side
- * (both attackers or both victims). Killmails the two share are left to the "fly together" signal.
+ * (both attackers or both victims). Killmails either of them shares with the other are left to the
+ * "fly together" signal, and an occasion is placed by the earlier of the two killmails, so A→B and
+ * B→A count the same.
  */
 function nearby(mainId: number, others: number[] | null, limit = 40): Map<number, number> {
   const params: Record<string, number> = { id: mainId };
@@ -381,7 +446,7 @@ function nearby(mainId: number, others: number[] | null, limit = 40): Map<number
       : "";
   return new Map(
     all<{ other: number; n: number }>(
-      `select o.character_id other, count(distinct k2.solar_system_id || ':' || (k2.time / 1800)) n
+      `select o.character_id other, count(distinct k2.solar_system_id || ':' || (min(k1.time, k2.time) / 1800)) n
        from (select killmail_id, is_victim from killmail_participants
              where character_id = @id order by time desc limit ${NEARBY_KILLMAILS}) m
        join killmails k1 on k1.id = m.killmail_id and k1.attacker_count <= 15
@@ -390,6 +455,7 @@ function nearby(mainId: number, others: number[] | null, limit = 40): Map<number
        join killmail_participants o on o.killmail_id = k2.id and o.character_id is not null
          and o.character_id != @id and o.is_victim = m.is_victim
        where not exists (select 1 from killmail_participants x where x.killmail_id = k2.id and x.character_id = @id)
+         and not exists (select 1 from killmail_participants y where y.killmail_id = k1.id and y.character_id = o.character_id)
          ${restrict}
        group by o.character_id order by n desc limit ${limit}`,
       params,
@@ -417,7 +483,9 @@ function features(
     sharedKills: s?.n ?? 0,
     sharedGangs: s && "small" in s ? { small: s.small, mid: s.mid } : undefined,
     killmailsA: a.killmails,
+    killmailsAKnown: a.killmailsKnown,
     killmailsB: b.killmailsKnown ? b.killmails : null,
+    killmailsBOnRecord: b.killmails,
     hoursA: a.hours,
     hoursB: b.hours,
     sharedCorps: corps,
@@ -575,7 +643,7 @@ export function altCandidates(id: number, limit = 30): AltCandidate[] {
     const s = scoreAlt(
       features(main, p, sync.get(cid), sharedAll.get(cid), corps.get(cid), nearAll.get(cid), career, common),
     );
-    if (s.score < ALT_MIN_SCORE) continue;
+    if (!altListed(s)) continue;
     out.push({
       ...s,
       id: cid,
@@ -599,7 +667,7 @@ export interface LinkedAlt {
   birthday: number | null;
   /** The main's candidates it is listed for, with both scores along the way. */
   via: { id: number; name: string | null; toMain: number; toLinked: number }[];
-  /** Score of the direct pair, below {@link ALT_MIN_SCORE} (otherwise it would be a candidate). */
+  /** Score of the direct pair; not enough to be listed on its own. */
   direct: number;
 }
 
@@ -612,18 +680,28 @@ const CHAIN_MAX = 15;
  * main. Alts of one player form such chains ("Quorks" → "Py Te" → "Valerius Dominicus"); so do the
  * friends of an alt, which is why they get no score of their own and are shown apart, with the
  * links they hang on. More than one path, and stronger links, rank first.
+ *
+ * Both links must be at least moderate: a chain is weaker than either of its links, so a weak link
+ * would carry next to nothing. A chain the direct evidence contradicts (separate careers) is dropped.
  */
 export async function getLinkedAlts(id: number): Promise<LinkedAlt[]> {
   "use cache";
   cacheLife("minutes");
   cacheTag(`character:${id}`, `alts:${id}`);
+  return linkedAlts(id, await getAltCandidates(id), getAltCandidates);
+}
 
-  const direct = await getAltCandidates(id);
+/** {@link getLinkedAlts} with the candidate lists supplied (cached or not). */
+export async function linkedAlts(
+  id: number,
+  direct: AltCandidate[],
+  candidatesOf: (id: number) => AltCandidate[] | Promise<AltCandidate[]>,
+): Promise<LinkedAlt[]> {
   const listed = new Set([id, ...direct.map((c) => c.id)]);
   const found = new Map<number, Omit<LinkedAlt, "direct">>();
-  for (const b of direct.slice(0, CHAIN_FROM))
-    for (const c of await getAltCandidates(b.id)) {
-      if (listed.has(c.id)) continue;
+  for (const b of direct.filter((c) => c.score >= ALT_MIN_SCORE).slice(0, CHAIN_FROM))
+    for (const c of await candidatesOf(b.id)) {
+      if (listed.has(c.id) || c.score < ALT_MIN_SCORE) continue;
       const entry = found.get(c.id) ?? {
         id: c.id,
         name: c.name,
@@ -638,14 +716,20 @@ export async function getLinkedAlts(id: number): Promise<LinkedAlt[]> {
     }
   const strength = (x: Omit<LinkedAlt, "direct">) =>
     Math.max(...x.via.map((v) => Math.min(v.toMain, v.toLinked)));
-  return [...found.values()]
-    .sort((a, b) => b.via.length - a.via.length || strength(b) - strength(a))
-    .slice(0, CHAIN_MAX)
-    .map((x) => ({
+  const out: LinkedAlt[] = [];
+  for (const x of [...found.values()].sort(
+    (a, b) => b.via.length - a.via.length || strength(b) - strength(a),
+  )) {
+    if (out.length >= CHAIN_MAX) break;
+    const pair = scorePairs([id, x.id])[0];
+    if (pair?.signals.some((s) => s.key === "apart")) continue;
+    out.push({
       ...x,
       via: x.via.sort((a, b) => Math.min(b.toMain, b.toLinked) - Math.min(a.toMain, a.toLinked)),
-      direct: scorePairs([id, x.id])[0]?.score ?? 0,
-    }));
+      direct: pair?.score ?? 0,
+    });
+  }
+  return out;
 }
 
 export interface PairScore extends AltScore {

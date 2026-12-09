@@ -19,6 +19,9 @@ export interface SyncEvent {
    * numbered set of characters rolled together counts once; see {@link crowdPlayers}.
    */
   crowd: number;
+  /** The crowd of the join alone, and of the leave alone (unset: {@link crowd}). */
+  joinCrowd?: number;
+  leaveCrowd?: number;
   /** Characters of the crowd that were folded into one player each because they are one set. */
   batched?: number;
   npc: boolean;
@@ -28,7 +31,7 @@ export interface SyncEvent {
   leaveTight?: boolean;
   /** Both passed through in under three days: a service or transit corp, not a home. */
   brief?: boolean;
-  /** When the main joined / left (unix seconds): a leave and the next join at once are one switch. */
+  /** When the first of the two joined / left (unix seconds): a leave and the next join at once are one switch. */
   joinAt?: number;
   leaveAt?: number;
 }
@@ -44,6 +47,8 @@ export interface CareerStint {
 export interface Career {
   bothDays: number;
   togetherDays: number;
+  /** Different player corps both were members of at once, for at least {@link PATH_MIN_DAYS}. */
+  sharedCorps?: number;
 }
 
 /** A player corporation both characters were members of at the same time. */
@@ -52,6 +57,13 @@ export interface SharedCorp {
   corpName: string | null;
   /** Current member count from ESI. */
   members: number;
+  /**
+   * Players on record as members at a time while both were, on average over that time. A numbered
+   * set of characters rolled the same day counts as one player (see {@link crowdPlayers}).
+   */
+  peers?: number;
+  /** Different players on record as members at some point while both were. */
+  passed?: number;
   /** Days both were members at once. */
   overlapDays: number;
   /** One of the two is the corp's CEO or its creator. */
@@ -71,13 +83,20 @@ export interface AltFeatures {
    * A corp fleet puts everyone on the same killmails, so fleets count least. Unknown → all mid-size.
    */
   sharedGangs?: { small: number; mid: number };
-  /** Killmails of A (the character being checked, usually backfilled from zKillboard). */
+  /** Killmails of A on record. */
   killmailsA: number;
+  /**
+   * A's own killmails were fetched from zKillboard, so `killmailsA` is complete. Unset counts as
+   * fetched (the character being checked usually is). Unfetched counts are only a lower bound.
+   */
+  killmailsAKnown?: boolean;
   /**
    * Killmails of B, or null when B's own killmails were never fetched: then the only ones known are
    * those shared with A, and B would look 100 % tied to A.
    */
   killmailsB: number | null;
+  /** Killmails of B on record even when B's own were never fetched (co-flown ones only). */
+  killmailsBOnRecord?: number;
   /** 24 buckets (UTC hour), killmails. */
   hoursA: readonly number[];
   hoursB: readonly number[];
@@ -111,6 +130,7 @@ export type SignalKey =
   | "batch"
   | "corp"
   | "nearby"
+  | "path"
   | "apart";
 
 export interface Signal {
@@ -129,23 +149,77 @@ export interface AltScore {
 }
 
 /**
- * Below this a candidate is not listed. Friends who joined a corp together once, or fly in the same
- * fleets, stay under it; a weak indication is not worth showing.
+ * From here a candidate is a moderate indication. Friends who joined a corp together once, or fly in
+ * the same fleets, stay under it.
  */
 export const ALT_MIN_SCORE = 40;
 
-export type AltLevel = "very-strong" | "strong" | "moderate";
+/**
+ * From here, and with at least two independent kinds of evidence ({@link evidenceKinds}), a
+ * candidate is listed as a weak indication. Below it nothing is claimed or shown.
+ */
+export const ALT_WEAK_SCORE = 30;
 
-/** Verdict levels for listed candidates (score ≥ ALT_MIN_SCORE). */
+export type AltLevel = "very-strong" | "strong" | "moderate" | "weak" | "none";
+
+/** Verdict level of a score. "weak" also needs corroboration to be listed; see {@link altListed}. */
 export function altLevel(score: number): AltLevel {
   if (score >= 75) return "very-strong";
   if (score >= 55) return "strong";
-  return "moderate";
+  if (score >= ALT_MIN_SCORE) return "moderate";
+  if (score >= ALT_WEAK_SCORE) return "weak";
+  return "none";
+}
+
+/**
+ * Kinds of evidence that do not follow from one another: corp moves, creation, corp membership,
+ * the name (with the batch it backs) and activity (flying together, the same place and hours, which
+ * all stem from the same killmails). Each counts once it carries 5 points.
+ */
+const EVIDENCE_KIND: Record<SignalKey, string | null> = {
+  sync: "moves",
+  creation: "creation",
+  corp: "corp",
+  name: "name",
+  batch: "name",
+  killmails: "activity",
+  nearby: "activity",
+  timezone: "activity",
+  // The shared path and the moves along it are one record: the corp histories.
+  path: "moves",
+  apart: null,
+};
+
+/**
+ * Independent kinds of evidence that carry weight: at least a third of their full strength and 5
+ * points. Created a day apart, say, is too common to back anything up: thousands of characters are
+ * created every day. Flying together is no kind of its own next to
+ * a shared corp or corp moves: corp mates fly together as a matter of course, so it follows from
+ * the corp history rather than adding to it. Next to a name or a creation date it does add.
+ */
+export function evidenceKinds(signals: readonly Signal[]): number {
+  const kinds = new Set(
+    signals
+      .filter((s) => s.points >= Math.max(5, s.max / 3) && EVIDENCE_KIND[s.key])
+      .map((s) => EVIDENCE_KIND[s.key]),
+  );
+  if (kinds.has("corp") || kinds.has("moves")) kinds.delete("activity");
+  return kinds.size;
+}
+
+/**
+ * Whether a candidate is shown: a moderate score or better, or a weak one that rests on two
+ * independent kinds of evidence. One signal alone, however strong it looks, is never enough for
+ * the weak band: a name farm, a shared fleet or one corp in common each have innocent explanations.
+ */
+export function altListed(s: Pick<AltScore, "score" | "signals">): boolean {
+  if (s.score >= ALT_MIN_SCORE) return true;
+  return s.score >= ALT_WEAK_SCORE && evidenceKinds(s.signals) >= 2;
 }
 
 /** Flying together and keeping the same hours alone never make a strong case: corp mates do both. */
 export const ACTIVITY_ONLY_CAP = 20;
-const IDENTITY: SignalKey[] = ["sync", "creation", "name", "batch", "corp"];
+const IDENTITY: SignalKey[] = ["sync", "creation", "name", "batch", "corp", "path"];
 
 export const SIGNAL_MAX: Record<SignalKey, number> = {
   sync: 55,
@@ -156,6 +230,7 @@ export const SIGNAL_MAX: Record<SignalKey, number> = {
   batch: 25,
   corp: 45,
   nearby: 10,
+  path: 15,
   /** Counts against: magnitude of the deduction. */
   apart: 20,
 };
@@ -173,14 +248,40 @@ export function careerOverlap(a: CareerStint[], b: CareerStint[], now: number): 
   const pb = player(b);
   let both = 0;
   let together = 0;
+  const shared = new Map<number, number>();
   for (const x of pa)
     for (const y of pb) {
       const o = Math.min(x.end, y.end) - Math.max(x.start, y.start);
       if (o <= 0) continue;
       both += o;
-      if (x.corporationId === y.corporationId) together += o;
+      if (x.corporationId === y.corporationId) {
+        together += o;
+        shared.set(x.corporationId, (shared.get(x.corporationId) ?? 0) + o);
+      }
     }
-  return { bothDays: both / 86_400, togetherDays: together / 86_400 };
+  const path = [...shared.values()].filter((o) => o >= PATH_MIN_DAYS * 86_400).length;
+  return { bothDays: both / 86_400, togetherDays: together / 86_400, sharedCorps: path };
+}
+
+/** A corp counts on the shared path once both were members at once for this many days. */
+export const PATH_MIN_DAYS = 7;
+/** From this many different corps shared along the way, the path itself is evidence. */
+export const PATH_MIN_CORPS = 4;
+
+/** From this many different players passing through while both were there, a corp was public. */
+export const PUBLIC_CORP_PASSED = 25;
+
+/**
+ * The size that counts for a shared corp: the larger of today's member count and its size back
+ * then, while both were there. A PvP corp of thirty that is down to five today was no private corp
+ * when the two met. The size back then is counted in players, so one player's own corp holding a
+ * set of their alts stays small; and many different players passing through mark a public corp
+ * even if few were there at once. Corp histories on record can be incomplete, so the size back then
+ * is a lower bound, never a reason to call a corp smaller than it is today.
+ */
+export function corpSizeThen(c: Pick<SharedCorp, "members" | "peers" | "passed">): number {
+  const passed = c.passed ?? 0;
+  return Math.max(c.members, Math.round(c.peers ?? 0), passed >= PUBLIC_CORP_PASSED ? passed : 0);
 }
 
 /** Points for a shared corp by its size: in a corp of one to five, most members are one player. */
@@ -537,44 +638,69 @@ export function scoreAlt(f: AltFeatures): AltScore {
   // passing through a service corp for a day hardly at all.
   // Leaving one corp and joining the next at the same moment is one switch, not two: moves within a
   // day of each other count once, at the weight of the strongest.
-  let corps = 0;
-  let tight = 0;
-  const moves: { t: number | undefined; v: number }[] = [];
+  // Per corp, not per stint: a character that left and rejoined has two stints where the other has
+  // one, and A→B must read the same as B→A.
+  const corpSet = new Set<number>();
+  const joinedIn = new Set(f.syncEvents.filter((e) => e.join).map((e) => e.corpId));
+  const leftIn = new Set(f.syncEvents.filter((e) => e.leave).map((e) => e.corpId));
+  const tightIn = new Set<number>();
+  /** c: the move's crowd, unset for NPC corps (no group to measure). */
+  const moves: { t: number | undefined; v: number; c?: number }[] = [];
+  // Each move is weighed by its own crowd: one character's stint can match two of the other's (left
+  // and rejoined), and the two sides must still read the same.
+  const crowdsOf: number[] = [];
   for (const e of f.syncEvents) {
-    const w = (e.npc ? 0.15 : 1) * Math.min(1, 2 / Math.max(2, e.crowd)) * (e.brief ? 0.2 : 1);
+    const base = (e.npc ? 0.15 : 1) * (e.brief ? 0.2 : 1);
+    const jc = e.joinCrowd ?? e.crowd;
+    const lc = e.leaveCrowd ?? e.crowd;
     const j = e.join ? (e.joinTight === false ? 0.5 : 1) : 0;
     const l = e.leave ? (e.leaveTight === false ? 0.6 : 1.5) : 0;
     if (j + l === 0) continue;
-    corps++;
-    if (e.joinTight || e.leaveTight) tight++;
-    const both = e.join && e.leave ? 1.2 : 1;
-    if (j) moves.push({ t: e.joinAt, v: w * j * both });
-    if (l) moves.push({ t: e.leaveAt, v: w * l * both });
+    corpSet.add(e.corpId);
+    if (e.joinTight || e.leaveTight) tightIn.add(e.corpId);
+    const both = joinedIn.has(e.corpId) && leftIn.has(e.corpId) ? 1.2 : 1;
+    const npc = e.npc ? undefined : 0;
+    if (j) moves.push({ t: e.joinAt, v: base * Math.min(1, 2 / Math.max(2, jc)) * j * both, c: npc ?? jc });
+    if (l) moves.push({ t: e.leaveAt, v: base * Math.min(1, 2 / Math.max(2, lc)) * l * both, c: npc ?? lc });
   }
   const timed = moves.filter((m) => m.t !== undefined).sort((a, b) => (a.t as number) - (b.t as number));
-  let s = moves.filter((m) => m.t === undefined).reduce((sum, m) => sum + m.v, 0);
+  const untimed = moves.filter((m) => m.t === undefined);
+  let s = untimed.reduce((sum, m) => sum + m.v, 0);
+  for (const m of untimed) if (m.c !== undefined) crowdsOf.push(m.c);
   for (let i = 0; i < timed.length; ) {
     let k = i;
     let v = 0;
+    let c = Number.POSITIVE_INFINITY;
     while (k < timed.length && (timed[k]?.t as number) - (timed[i]?.t as number) <= DAY) {
       v = Math.max(v, timed[k]?.v ?? 0);
+      c = Math.min(c, timed[k]?.c ?? Number.POSITIVE_INFINITY);
       k++;
     }
     s += v;
+    if (Number.isFinite(c)) crowdsOf.push(c);
     i = k;
   }
+  const corps = corpSet.size;
+  const tight = tightIn.size;
+  // Careers mostly in separate corps: the few moves together are friends meeting up, not one player
+  // moving characters. The coincidences are explained, so they count less (and "separate careers"
+  // still counts against on top).
+  const careerShare = f.career && f.career.bothDays >= 365 ? f.career.togetherDays / f.career.bothDays : null;
+  const apartFactor = careerShare !== null && careerShare < 0.4 ? 0.4 + 1.5 * careerShare : 1;
   if (s > 0) {
     // A group that always moves together (a squad hopping corps) fits every member equally well:
     // the larger the usual crowd, the less the pairing says about these two in particular.
-    const crowds = f.syncEvents
-      .filter((e) => (e.join || e.leave) && !e.npc)
-      .map((e) => e.crowd)
-      .sort((a, b) => a - b);
+    const crowds = crowdsOf.sort((a, b) => a - b);
     const typical = crowds.length ? (crowds[Math.floor((crowds.length - 1) / 2)] as number) : 2;
     const group = Math.min(1, 3 / Math.max(2, typical));
-    const pts = SIGNAL_MAX.sync * group * ((s * s) / (s * s + 6));
-    const joins = f.syncEvents.filter((e) => e.join).length;
-    const leaves = f.syncEvents.filter((e) => e.leave).length;
+    // Not one move within minutes: a corp has to accept an application, so a group moving on
+    // together lands in the same two days as a matter of course; one player clicking through their
+    // characters moves within minutes. Without that, the moves count for little more than half.
+    const timingKnown = f.syncEvents.some((e) => e.joinTight !== undefined || e.leaveTight !== undefined);
+    const loose = timingKnown && tight === 0;
+    const pts = SIGNAL_MAX.sync * group * ((s * s) / (s * s + 6)) * (loose ? 0.55 : 1) * apartFactor;
+    const joins = joinedIn.size;
+    const leaves = leftIn.size;
     const batched = Math.max(0, ...f.syncEvents.map((e) => e.batched ?? 0));
     if (pts >= 0.5)
       signals.push({
@@ -582,7 +708,7 @@ export function scoreAlt(f: AltFeatures): AltScore {
         label: "Synchronous corp moves",
         points: round(pts),
         max: SIGNAL_MAX.sync,
-        detail: `Joined ${joins}× and left ${leaves}× the same corp within 48 h, across ${corps} corporation${corps === 1 ? "" : "s"}${tight ? ` (${tight}× within minutes)` : ""}${typical > 3 ? `; usually ${typical} players moved in the same window, so a group rather than a pair` : ""}${batched ? `; ${batched + 1} of the characters moving along are one numbered set created the same day, counted as one player` : ""}`,
+        detail: `Joined ${joins}× and left ${leaves}× the same corp within 48 h, across ${corps} corporation${corps === 1 ? "" : "s"}${tight ? ` (${tight}× within minutes)` : loose ? ", never within minutes of each other" : ""}${typical > 3 ? `; usually ${typical} players moved in the same window, so a group rather than a pair` : ""}${batched ? `; ${batched + 1} of the characters moving along are one numbered set created the same day, counted as one player` : ""}${apartFactor < 1 ? "; otherwise mostly in separate corps, so friends meeting up as much as one player" : ""}`,
       });
   }
 
@@ -604,13 +730,25 @@ export function scoreAlt(f: AltFeatures): AltScore {
   }
 
   // 3. Flying together: share of the killmails, weighted towards small gangs.
-  // B's count is only trusted when B's own killmails were fetched; otherwise A's count is the base.
-  const bKnown = f.killmailsB !== null && f.killmailsB > f.sharedKills;
+  // The share is taken of the less active character's killmails, but only counts that are complete
+  // (fetched from zKillboard) can serve: an unfetched count is a lower bound and would inflate the
+  // share. With neither complete the larger count is the base. Either way the pair scores the same
+  // from both sides.
+  const known = [
+    f.killmailsAKnown !== false ? f.killmailsA : null,
+    f.killmailsB !== null && f.killmailsB >= f.sharedKills ? f.killmailsB : null,
+  ].filter((n): n is number => n !== null);
+  const bKnown = known.length === 2;
   if (f.sharedKills > 0) {
     const small = f.sharedGangs?.small ?? 0;
     const mid = f.sharedGangs ? f.sharedGangs.mid : f.sharedKills;
     const weight = small + 0.4 * mid + 0.1 * Math.max(0, f.sharedKills - small - mid);
-    const base = Math.max(1, bKnown ? Math.min(f.killmailsA, f.killmailsB as number) : f.killmailsA);
+    const base = Math.max(
+      1,
+      known.length
+        ? Math.min(...known)
+        : Math.max(f.killmailsA, f.killmailsB ?? f.killmailsBOnRecord ?? 0, f.sharedKills),
+    );
     const ratio = Math.min(1, f.sharedKills / base);
     const gang = Math.min(1, weight / f.sharedKills);
     const pts = SIGNAL_MAX.killmails * ratio * gang * (1 - Math.exp(-weight / 3));
@@ -620,16 +758,19 @@ export function scoreAlt(f: AltFeatures): AltScore {
         label: "Fly together",
         points: round(pts),
         max: SIGNAL_MAX.killmails,
-        detail: `${f.sharedKills} shared kills${f.sharedGangs ? ` (${small} in gangs of up to 5)` : ""} = ${Math.round(ratio * 100)}% of ${bKnown ? "the less active character's" : "this character's"} killmails`,
+        detail: `${f.sharedKills} shared kills${f.sharedGangs ? ` (${small} in gangs of up to 5)` : ""} = ${Math.round(ratio * 100)}% of ${bKnown ? "the less active character's killmails" : "the killmails on record"}`,
       });
     }
   }
 
-  // 4. Same hours of activity. The hours come from killmails, so hours that mostly stem from the
-  // shared kills prove nothing new; only B's independent activity counts.
+  // 4. Same hours of activity. The hours come from the killmails on record, so hours that mostly
+  // stem from the shared kills prove nothing new; only activity apart counts, on both sides alike.
   const ta = f.hoursA.reduce((a, b) => a + b, 0);
   const tb = f.hoursB.reduce((a, b) => a + b, 0);
-  const independent = bKnown ? 1 - f.sharedKills / (f.killmailsB as number) : 0;
+  const independent = Math.max(
+    0,
+    Math.min(1 - f.sharedKills / Math.max(1, ta), 1 - f.sharedKills / Math.max(1, tb)),
+  );
   if (ta >= 10 && tb >= 10 && independent >= 0.5) {
     const cos = cosineSimilarity(f.hoursA, f.hoursB);
     const pts = SIGNAL_MAX.timezone * independent * Math.max(0, (cos - 0.6) / 0.4);
@@ -659,27 +800,41 @@ export function scoreAlt(f: AltFeatures): AltScore {
   // 6. Small corps together. A corp of one to five is nearly always one player's (holding, alt or
   // tax corp), so time spent in it together says a lot, more so when one of the two runs it. Big
   // corps say nothing here. The best corp counts fully, further ones a quarter.
+  // The size is the larger of today's and the one back then: corps shrink when players leave, and a
+  // PvP corp of thirty that is down to five today is no private corp.
   const corps6 = (f.sharedCorps ?? [])
     .map((c) => {
-      const size = corpSizePoints(c.members);
+      const members = corpSizeThen(c);
+      const size = corpSizePoints(members);
       if (size === 0 || c.overlapDays < 1) return null;
-      const duration = 0.3 + 0.7 * Math.sqrt(Math.min(1, c.overlapDays / 365));
-      const role = c.role && c.members <= 10 ? 8 : 0;
-      return { c, pts: (size + role) * duration };
+      // A player's own corp holds their characters for years; friends found a small corp, or
+      // join one, for a few months. Full weight after two years.
+      const duration = 0.15 + 0.85 * Math.min(1, c.overlapDays / 730) ** 0.6;
+      const role = c.role && members <= 10 ? 8 : 0;
+      return { c, members, pts: (size + role) * duration };
     })
     .filter((x) => x !== null)
     .sort((a, b) => b.pts - a.pts);
   if (corps6.length) {
     const [best, ...rest] = corps6 as [(typeof corps6)[number], ...typeof corps6];
-    const pts = Math.min(SIGNAL_MAX.corp, best.pts + 0.25 * rest.reduce((sum, x) => sum + x.pts, 0));
+    // Many corps shared are the "same corps along the way" signal; counted here too, twice.
+    const onPath = (f.career?.sharedCorps ?? 0) >= PATH_MIN_CORPS;
+    const pts = Math.min(
+      SIGNAL_MAX.corp,
+      best.pts + (onPath ? 0 : 0.25 * rest.reduce((sum, x) => sum + x.pts, 0)),
+    );
     const c = best.c;
+    const size =
+      best.members > c.members
+        ? `${c.members} member${c.members === 1 ? "" : "s"} today, but ${(c.passed ?? 0) >= PUBLIC_CORP_PASSED && (c.passed ?? 0) >= Math.round(c.peers ?? 0) ? `${c.passed} players passed through` : `about ${Math.round(c.peers ?? 0)} players were members at a time`} while both were there`
+        : `${c.members} member${c.members === 1 ? "" : "s"}`;
     if (pts >= 0.5)
       signals.push({
         key: "corp",
         label: "Small corp together",
         points: round(pts),
         max: SIGNAL_MAX.corp,
-        detail: `Together in ${c.corpName ?? `#${c.corpId}`} (${c.members} member${c.members === 1 ? "" : "s"}) for ${fmtSpan(c.overlapDays)}${c.role ? `; one of the two is its ${c.role === "ceo" ? "CEO" : "creator"}` : ""}${rest.length ? `; ${rest.length} more small corp${rest.length === 1 ? "" : "s"} shared` : ""}`,
+        detail: `Together in ${c.corpName ?? `#${c.corpId}`} (${size}) for ${fmtSpan(c.overlapDays)}${c.role ? `; one of the two is its ${c.role === "ceo" ? "CEO" : "creator"}` : ""}${rest.length ? `; ${rest.length} more small corp${rest.length === 1 ? "" : "s"} shared` : ""}`,
       });
   }
 
@@ -732,7 +887,28 @@ export function scoreAlt(f: AltFeatures): AltScore {
     }
   }
 
-  // 8. Separate careers count against: in the same corp only a small part of the time both were in
+  // 8. The same corps along the way: members of many different corps at the same time. One player
+  // takes their characters along from corp to corp; friends share a corp or two, rarely four or more.
+  // Friends follow each other too: one applies after the other and waits to be accepted, hours or
+  // days later. One player moving their characters does it in one session, so the path counts in
+  // full only once at least one move was within minutes of the other.
+  const path = f.career?.sharedCorps ?? 0;
+  if (path >= PATH_MIN_CORPS) {
+    const keyboard = f.syncEvents.some((e) => e.joinTight || e.leaveTight);
+    const full = Math.min(SIGNAL_MAX.path, [6, 10, 13][path - PATH_MIN_CORPS] ?? SIGNAL_MAX.path);
+    // Without it, a few points and never enough to back anything up (see evidenceKinds).
+    const pts = round(keyboard ? full : Math.min(4, full * 0.35));
+    if (pts >= 0.5)
+      signals.push({
+        key: "path",
+        label: "The same corps along the way",
+        points: pts,
+        max: SIGNAL_MAX.path,
+        detail: `Members of the same ${path} player corporations at the same time, each for at least a week${keyboard ? "" : "; never moving within minutes of each other, as friends following each other do"}`,
+      });
+  }
+
+  // 9. Separate careers count against: in the same corp only a small part of the time both were in
   // player corps. Only matters when something else points at an alt.
   if (f.career && f.career.bothDays >= 365 && signals.length) {
     const share = f.career.togetherDays / f.career.bothDays;
@@ -758,12 +934,19 @@ export function scoreAlt(f: AltFeatures): AltScore {
   let note: string | undefined;
   let total = identity + activity;
   // A loosely similar name (a shared rare part, a typo) does not lift the cap; a series does.
+  // Activity counts up to 20 points plus the identity evidence it stands on: flying together is what
+  // alts do but also what every corp mate does, so it can confirm an identity signal, not replace
+  // one. A few points of identity (created days apart, a mid-size corp) lift it only a little.
   const anchor = signals
     .filter((x) => IDENTITY.includes(x.key) && (x.key !== "name" || x.points >= 20))
     .reduce((sum, x) => sum + x.points, 0);
-  if (anchor < 5 && activity > ACTIVITY_ONLY_CAP) {
-    total = identity + ACTIVITY_ONLY_CAP;
-    note = `Held at ${ACTIVITY_ONLY_CAP} points for activity: flying together and similar hours alone fit any corp mate.`;
+  const allowed = ACTIVITY_ONLY_CAP + Math.max(0, anchor);
+  if (activity > allowed) {
+    total = identity + allowed;
+    note =
+      anchor < 5
+        ? `Held at ${ACTIVITY_ONLY_CAP} points for activity: flying together and similar hours alone fit any corp mate.`
+        : `Activity held at ${Math.round(allowed)} points: flying together only counts as far as other evidence backs it.`;
   }
   const score = Math.max(0, Math.min(100, Math.round(total + against)));
   return note ? { score, signals, note } : { score, signals };
