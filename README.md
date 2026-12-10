@@ -289,6 +289,7 @@ A few places name the public instance and the people running it. Change them for
 | About page story and credits          | `apps/web/src/app/about/page.tsx`                                     |
 | Canonical domain and alias redirects  | `apps/web/next.config.ts`, fallback in `apps/web/src/lib/site-url.ts` |
 | Label on Open Graph images            | `apps/web/src/lib/og.tsx`                                             |
+| EVE recruitment link (1M SP offer)    | `REFERRAL_URL` in `apps/web/src/lib/promo.ts` (empty = hidden)        |
 
 Keep the CCP / Fenris Creations notice in the footer: the
 [EVE developer license](https://developers.eveonline.com) asks for it.
@@ -425,6 +426,7 @@ the same page still cause a single refresh.
 | `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                                                |
 | `zkill-stats`                              | on demand          | Lifetime PvP statistics of one character from the zKillboard API (PewPew tab)                         |
 | `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails and zKillboard's ship list (needs `sde-import`) |
+| `eve-event`                                | 30 min             | In-game event running now, from EVE Online's news feed (home page artwork)                            |
 | `sso-verify`                               | on demand          | "Verify me": trade the EVE SSO code for tokens, check the token, read the pilot's skill points        |
 | `verified-skills`                          | on demand          | Skill points of a linked pilot again (page visit after 6 h); drops the link when CCP revokes it       |
 | `verified-skills-sweep`                    | daily              | Queue `verified-skills` for every link not read for a day; drop old login outcomes                    |

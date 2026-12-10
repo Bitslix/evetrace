@@ -72,3 +72,23 @@ export const ssoVerifyKey = (state: string) => `sso-verify:${state}`;
 
 /** How an EVE SSO login ended: the linked pilot, or why it failed. */
 export type SsoVerifyResult = { at: number } & ({ characterId: number; name?: string } | { error: string });
+
+/** kv_cache key of the in-game event running now, read from EVE Online's news feed. */
+export const EVE_EVENT_KEY = "eve-event";
+
+/** An in-game event announced on eveonline.com (tag `in-game-events`), while it runs. */
+export interface EveEvent {
+  title: string;
+  /** The article on eveonline.com. */
+  link: string;
+  /** Its header image (16:9), on CCP's image CDN. */
+  image: string | null;
+  /** Unix seconds; from "until 7 January" in the article, or two weeks after it went out. */
+  endsAt: number;
+}
+
+/** What the worker found: the event, or null when none runs. */
+export interface EveEventState {
+  at: number;
+  event: EveEvent | null;
+}
