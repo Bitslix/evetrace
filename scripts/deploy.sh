@@ -16,6 +16,10 @@
 #
 # ONLY=web leaves the running worker as it is, so it must not be used when the change touches
 # migrations or code the worker shares (packages/*): the worker applies migrations on start.
+#
+# After a successful deploy the images of earlier EVETrace builds are removed and Docker's build
+# cache is trimmed to BUILD_CACHE (default 4gb), so builds on the server do not fill the disk.
+# Other projects' images on the same host are left alone. A failed deploy cleans up nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,6 +33,17 @@ esac
 WARM_PATHS=(/ /corp /alli /stats /about)
 
 log() { printf '%s [deploy] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+
+# Images of earlier builds (untagged once a newer build took the tag) that no container uses, and
+# the build cache beyond BUILD_CACHE. Only images of this Compose project are touched.
+cleanup() {
+  local project
+  project=$(docker compose config 2>/dev/null | sed -n 's/^name: //p' | head -n1)
+  [ -n "$project" ] && docker image prune -f --filter dangling=true \
+    --filter "label=com.docker.compose.project=$project" >/dev/null || true
+  docker builder prune -f --max-used-space "${BUILD_CACHE:-4gb}" >/dev/null || true
+  log "old images removed, build cache trimmed; $(df -h --output=avail . | tail -1 | tr -d ' ') free"
+}
 
 # Ask a web container for a path; exits 0 on a 2xx answer.
 fetch() {
@@ -54,6 +69,7 @@ if [ "$ONLY" != web ]; then
   docker compose up -d --no-deps worker
 fi
 if [ "$ONLY" = worker ]; then
+  cleanup
   log "done (web left as it is)"
   exit 0
 fi
@@ -64,6 +80,7 @@ published=$(docker compose port web 3000 2>/dev/null || true)
 if [ -z "$old" ] || [[ "$published" =~ :[1-9] ]]; then
   log "web: plain restart (no running container, or a published host port)"
   docker compose up -d --no-deps web
+  cleanup
   exit 0
 fi
 
@@ -90,4 +107,5 @@ log "pages warmed"
 log "retiring the old web container"
 docker stop -t 15 "$old" >/dev/null
 docker rm "$old" >/dev/null
+cleanup
 log "done"
