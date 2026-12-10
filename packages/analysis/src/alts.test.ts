@@ -32,6 +32,21 @@ const base: AltFeatures = {
 const sync = (corpId: number, crowd = 2) => ({ corpId, join: true, leave: true, crowd, npc: false });
 
 describe("scoreAlt", () => {
+  it("lists a streamer's main and its channel character once they shared a corp", () => {
+    // MrUnluckie / MrUnluckie Twitch: created four months apart, a few corps together over the years.
+    const r = scoreAlt({
+      ...base,
+      nameA: "MrUnluckie",
+      nameB: "MrUnluckie Twitch",
+      birthdayDeltaDays: 115,
+      career: { bothDays: 2200, togetherDays: 1100, sharedCorps: 3 },
+    });
+    expect(r.signals.map((s) => s.key)).toEqual(expect.arrayContaining(["name", "batch"]));
+    expect(altListed(r)).toBe(true);
+    // The name alone stays below the line.
+    expect(altListed(scoreAlt({ ...base, nameA: "MrUnluckie", nameB: "MrUnluckie Twitch" }))).toBe(false);
+  });
+
   it("scores synchronous hopping through several small corps high", () => {
     const r = scoreAlt({ ...base, syncEvents: [sync(98000001), sync(98000002), sync(98000003)] });
     expect(r.score).toBeGreaterThanOrEqual(50);
@@ -333,6 +348,15 @@ describe("name similarity", () => {
     expect(sim("Big Bob", "Big Bob 2")).toMatchObject({ kind: "series", value: 0.9 });
     expect(sim("Quorks", "Quorks Cyno").kind).toBe("suffix");
     expect(sim("Py Te", "Py Te II").kind).toBe("series");
+  });
+
+  it("reads a streaming platform added to a name as an alt suffix", () => {
+    expect(sim("MrUnluckie", "MrUnluckie Twitch")).toMatchObject({ kind: "suffix", value: 0.9 });
+    expect(sim("Big Bob", "Big Bob YouTube").kind).toBe("suffix");
+    expect(sim("Big Bob YT", "Big Bob").kind).toBe("suffix");
+    expect(sim("Quorks", "Quorks TTV").kind).toBe("suffix");
+    // Two different names on the same channel are not one name.
+    expect(sim("Alpha Twitch", "Bravo Twitch").kind).not.toBe("suffix");
   });
 
   it("detects numbered series, closer numbers count more", () => {
