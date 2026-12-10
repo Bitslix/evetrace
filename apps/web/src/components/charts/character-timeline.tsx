@@ -83,6 +83,7 @@ export function CharacterTimeline({
   characterId,
   wars = [],
   dodges = [],
+  killsLoading = false,
 }: {
   data: TimelineData;
   now: number;
@@ -90,6 +91,8 @@ export function CharacterTimeline({
   /** War time of the character's corps, clipped to the stints. */
   wars?: CharacterWarSpan[];
   dodges?: TimelineDodge[];
+  /** The worker is pulling killmails from zKillboard: the Killmails lane says so until it is done. */
+  killsLoading?: boolean;
 }) {
   const router = useRouter();
   const [ref, width] = useWidth();
@@ -482,6 +485,18 @@ export function CharacterTimeline({
                 </g>
               );
             })}
+            {killsLoading && (
+              <text
+                x={LABEL_W + plotW / 2}
+                y={killsLane.y + 14}
+                textAnchor="middle"
+                className="animate-pulse fill-muted-foreground text-[11px]"
+                pointerEvents="none"
+                data-ui="kills-loading"
+              >
+                Loading killmails from zKillboard…
+              </text>
+            )}
           </g>
           {cursorX !== null && !drag && (
             <line

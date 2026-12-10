@@ -12,7 +12,8 @@ import { all, get, type Kind, kv, requestActivityProfile } from "./db";
 export type { ActivityData } from "@evetrace/analysis";
 
 /** Killmail activity profile, computed live (see buildActivityProfile). */
-export async function getActivity(kind: Kind, id: number): Promise<ActivityData> {
+/** `_version`: part of the cache key; the character page passes its last killmail pull from zKillboard. */
+export async function getActivity(kind: Kind, id: number, _version = 0): Promise<ActivityData> {
   "use cache";
   cacheTag(`${kind}:${id}`, `activity:${kind}:${id}`);
   const data = buildActivityProfile({ all }, kind, id);
