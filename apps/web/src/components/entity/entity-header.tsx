@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { RefreshStatusHint } from "@/components/refresh-status";
 import type { RefreshStatus } from "@/lib/data/queue";
+import { SITE_URL } from "@/lib/site-url";
 import { EntityImage, type EntityKind } from "./entity-image";
+import { PermalinkButton } from "./permalink-button";
 
 const KIND_LABEL: Record<EntityKind, string> = {
   character: "Character",
@@ -67,7 +69,10 @@ export function EntityHeader({
               {title}
             </h1>
           </div>
-          {actions && <div className="flex gap-2">{actions}</div>}
+          <div className="-mt-1 -mr-1 flex gap-2">
+            {actions}
+            <PermalinkButton url={`${SITE_URL}/${kind}/${id}`} kind={kind} />
+          </div>
         </div>
         {(subtitle || badges) && (
           <div className="space-y-3">
