@@ -160,7 +160,10 @@ describe("sso jobs", () => {
 
     expect(tokenForms[0]?.get("grant_type")).toBe("authorization_code");
     expect(tokenForms[0]?.get("code")).toBe("code-1");
-    expect(kvGet<SsoVerifyResult>(db, ssoVerifyKey("s".repeat(32)))).toMatchObject({ characterId: PILOT });
+    expect(kvGet<SsoVerifyResult>(db, ssoVerifyKey("s".repeat(32)))).toMatchObject({
+      characterId: PILOT,
+      name: "MrUnluckie Twitch",
+    });
     const sso = row(`select * from character_sso where character_id = ?`);
     expect(sso?.owner_hash).toBe(OWNER);
     expect(sso?.refresh_token_enc).not.toContain("refresh-1");
