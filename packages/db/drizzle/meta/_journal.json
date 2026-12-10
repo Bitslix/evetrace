@@ -92,6 +92,13 @@
       "when": 1796779251695,
       "tag": "0012_skill_estimate_zkill",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796888869069,
+      "tag": "0013_sso_skills",
+      "breakpoints": true
     }
   ]
 }

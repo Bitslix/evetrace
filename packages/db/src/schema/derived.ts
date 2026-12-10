@@ -95,6 +95,49 @@ export const characterSkillEstimates = sqliteTable("character_skill_estimates", 
   computedAt: ts("computed_at").notNull(),
 });
 
+/**
+ * A pilot who linked their character through EVE SSO ("Verify me"), scope esi-skills.read_skills.v1
+ * only. Worker-only: the web app never reads this table. The refresh token is AES-256-GCM encrypted
+ * with SSO_TOKEN_KEY, which only the worker has.
+ */
+export const characterSso = sqliteTable("character_sso", {
+  characterId: integer("character_id").primaryKey(),
+  /** JWT `owner`: changes when the character is transferred to another account. */
+  ownerHash: text("owner_hash").notNull(),
+  /** Null after the link was revoked or broke. */
+  refreshTokenEnc: text("refresh_token_enc"),
+  scopes: text("scopes").notNull(),
+  linkedAt: ts("linked_at").notNull(),
+  refreshedAt: ts("refreshed_at"),
+  /** The refresh token was rejected (access revoked at CCP, or a character transfer). */
+  revokedAt: ts("revoked_at"),
+  lastError: text("last_error"),
+});
+
+/** Real skill points of a linked pilot, read through EVE SSO. Shown instead of the estimate. */
+export const characterSkillPoints = sqliteTable("character_skill_points", {
+  characterId: integer("character_id").primaryKey(),
+  totalSp: integer("total_sp").notNull(),
+  unallocatedSp: integer("unallocated_sp").notNull().default(0),
+  /** Last successful read from ESI. */
+  fetchedAt: ts("fetched_at").notNull(),
+  /** First link through SSO. */
+  verifiedAt: ts("verified_at").notNull(),
+  /** The link broke (see character_sso): the value is no longer kept current. */
+  revokedAt: ts("revoked_at"),
+});
+
+/** One row per change of a linked pilot's skill points. */
+export const characterSpHistory = sqliteTable(
+  "character_sp_history",
+  {
+    characterId: integer("character_id").notNull(),
+    recordedAt: ts("recorded_at").notNull(),
+    totalSp: integer("total_sp").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.characterId, t.recordedAt] })],
+);
+
 /** Precomputed blobs (top lists, stats) – replaces the Redis keys of the old site. */
 export const kvCache = sqliteTable("kv_cache", {
   key: text("key").primaryKey(),

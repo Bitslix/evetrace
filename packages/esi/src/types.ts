@@ -135,3 +135,9 @@ export interface EsiStatus {
   start_time: string;
   vip?: boolean;
 }
+
+/** GET /characters/{id}/skills/ (scope esi-skills.read_skills.v1); only the totals are used. */
+export interface EsiSkills {
+  total_sp: number;
+  unallocated_sp?: number;
+}

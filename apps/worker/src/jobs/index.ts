@@ -19,6 +19,7 @@ import { buildStats, buildToplists, discoverNewCharacters, snapshotDaily } from 
 import { recruitmentSync } from "./recruitment-sync";
 import sdeImport from "./sde-import";
 import { skillEstimate } from "./skill-estimate";
+import { ssoVerify, verifiedSkills, verifiedSkillsSweep } from "./sso-skills";
 import syncAllianceList from "./sync-alliance-list";
 import type { JobDefinition } from "./types";
 import { warSync } from "./war-sync";
@@ -32,6 +33,8 @@ export const jobs: JobDefinition<any>[] = [
   refreshCorporationJob,
   refreshAllianceJob,
   lookupNameJob,
+  ssoVerify,
+  verifiedSkills,
   killmailBackfill,
   zkillStats,
   activityProfile,
@@ -59,6 +62,7 @@ export const jobs: JobDefinition<any>[] = [
   recruitmentSync,
   warSync,
   skillEstimate,
+  verifiedSkillsSweep,
   sdeImport,
   dbMaintenance,
 ];

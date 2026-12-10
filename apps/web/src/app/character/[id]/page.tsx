@@ -44,6 +44,7 @@ import {
   requestKillmailBackfill,
   requestRefresh,
   requestSkillEstimate,
+  requestVerifiedSkills,
   requestZkillStats,
 } from "@/lib/data/db";
 import { getOwnership, type Ownership } from "@/lib/data/ownership";
@@ -141,6 +142,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
   requestKillmailBackfill("character", id);
   requestSkillEstimate(id);
   requestZkillStats(id);
+  requestVerifiedSkills(id);
   // Alts and the network are scored by the worker and fetched when their tab opens; only a count
   // already stored is shown here (a page view queues no scoring: crawlers would flood the queue).
   const storedAlts = getCharacterAlts(id, false);
@@ -460,7 +462,7 @@ function CharacterDetails({
                 {fmtRelative(info.last_killmail_at, now)}
               </span>
             </Stat>
-            <SkillEstimateLine view={skills} />
+            <SkillEstimateLine view={skills} characterId={info.id} />
           </>
         }
       />

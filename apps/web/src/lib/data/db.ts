@@ -241,3 +241,45 @@ export function requestNameLookup(name: string): void {
       .run(`lookup-name:${name.toLowerCase()}`, JSON.stringify({ name }), NAME_LOOKUP_CAP),
   );
 }
+
+/** Queued SSO logins; beyond this a callback queues none (nobody logs in fifty times a second). */
+const SSO_VERIFY_CAP = 50;
+
+/**
+ * Hand a pilot's EVE SSO login to the worker: it trades the one-time code for tokens and reads the
+ * skill points. One attempt only, the code works once and expires within minutes.
+ */
+export function requestSsoVerify(code: string, state: string): void {
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+         select 'sso-verify', ?, ?, ${URGENT}, unixepoch(), 1, unixepoch()
+         where (select count(*) from jobs where type = 'sso-verify') < ?
+         on conflict(dedupe_key) do nothing`,
+      )
+      .run(`sso-verify:${state}`, JSON.stringify({ code, state }), SSO_VERIFY_CAP),
+  );
+}
+
+/** A linked pilot's skill points are read again on a visit when older than this. */
+const VERIFIED_SKILLS_AGE_S = 6 * 3600;
+
+/**
+ * Keep a linked pilot's real skill points current: queued on a page view when the last read is
+ * older than six hours and the link still works. Pilots without a link queue nothing.
+ */
+export function requestVerifiedSkills(id: number): void {
+  enqueue(() =>
+    getDb()
+      .$client.prepare(
+        `insert into jobs (type, dedupe_key, payload, priority, run_at, max_attempts, created_at)
+         select 'verified-skills', ?, ?, 7, unixepoch(), 3, unixepoch()
+         where exists (select 1 from character_skill_points
+                       where character_id = ? and revoked_at is null and fetched_at < unixepoch() - ?)
+         on conflict(dedupe_key) do update set attempts = 0, run_at = unixepoch(), last_error = null
+           where jobs.attempts >= jobs.max_attempts and jobs.run_at < unixepoch() - 3600`,
+      )
+      .run(`verified-skills:${id}`, JSON.stringify({ id }), id, VERIFIED_SKILLS_AGE_S),
+  );
+}

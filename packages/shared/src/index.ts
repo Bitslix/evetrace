@@ -63,3 +63,12 @@ export interface NameLookup {
   at: number;
   hits: { kind: EntityType; id: number; name: string }[];
 }
+
+/** EVE SSO `state`: 32 url-safe characters, made by the web app's login route. */
+export const isSsoState = (s: string) => /^[\w-]{32}$/.test(s);
+
+/** kv_cache key of the outcome of one EVE SSO login ("Verify me"). */
+export const ssoVerifyKey = (state: string) => `sso-verify:${state}`;
+
+/** How an EVE SSO login ended: the linked pilot, or why it failed. */
+export type SsoVerifyResult = { at: number } & ({ characterId: number } | { error: string });

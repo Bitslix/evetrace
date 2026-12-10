@@ -6,7 +6,11 @@
 services:
   worker:
     build: { context: ., target: worker }
-    env_file: .env
+    env_file:
+      - .env
+      # Optional, worker only: the EVE SSO client secret and the token key (see README, "Verify me").
+      - path: .env.worker
+        required: false
     environment:
       DATABASE_URL: file:/data/evetrace.db
       NODE_ENV: production
