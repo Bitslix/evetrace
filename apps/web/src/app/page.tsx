@@ -28,6 +28,7 @@ import {
 import { getEveEvent } from "@/lib/data/eve-event";
 import { fmtDate, fmtNum } from "@/lib/format";
 import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
+import { SUPERCARRIERS, TITANS } from "@/lib/ships";
 
 export const metadata: Metadata = {
   ...pageMetadata({ description: SITE_DESCRIPTION, path: "/" }),
@@ -35,8 +36,6 @@ export const metadata: Metadata = {
 };
 
 const i = (n: number) => ({ "--i": n }) as CSSProperties;
-
-/** Official renders from the EVE image server, used as the board's photographs. */
 
 export default function Home() {
   return (
@@ -376,9 +375,7 @@ async function Movement() {
       <SectionTitle id="move-title">Who moved this week</SectionTitle>
       <div className="grid gap-board lg:grid-cols-12">
         <Photo
-          typeId={23913}
-          alt="Nyx-class supercarrier"
-          caption="Nyx supercarrier"
+          pool={SUPERCARRIERS}
           className="aspect-[16/10] lg:col-span-5 lg:aspect-auto lg:min-h-[clamp(18rem,26cqi,36rem)]"
           index={0}
         />
@@ -440,9 +437,7 @@ async function Rankings() {
         </SectionTitle>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-board lg:grid-cols-12">
           <Photo
-            typeId={3764}
-            alt="Leviathan-class titan"
-            caption="Leviathan titan"
+            pool={TITANS}
             className="hidden lg:col-span-4 lg:block lg:min-h-[32rem] wall:hidden"
             index={0}
           />

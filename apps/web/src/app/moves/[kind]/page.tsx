@@ -23,6 +23,7 @@ import {
 import { fmtNum } from "@/lib/format";
 import { MOVE_COPY, VETERAN_YEARS } from "@/lib/move-kinds";
 import { pageMetadata } from "@/lib/seo";
+import { BATTLESHIPS, CAPSULES, type ShipPool, STARTER_SHIPS, TITANS } from "@/lib/ships";
 import { cn } from "@/lib/utils";
 
 const KIND: Record<
@@ -31,32 +32,32 @@ const KIND: Record<
     tab: string;
     title: string;
     lede: string;
-    ship: [typeId: number, name: string];
+    ships: ShipPool;
     hot: [title: string, unit: string];
   }
 > = {
   corporations: {
     tab: "Corporation changes",
     ...MOVE_COPY["corporations"],
-    ship: [638, "Raven battleship"],
+    ships: BATTLESHIPS,
     hot: ["Most joined player corporations", "joined"],
   },
   alliances: {
     tab: "Alliance changes",
     ...MOVE_COPY["alliances"],
-    ship: [11567, "Avatar titan"],
+    ships: TITANS,
     hot: ["Alliances gaining the most corporations", "corps in"],
   },
   biomassed: {
     tab: "Biomassed",
     ...MOVE_COPY["biomassed"],
-    ship: [670, "Capsule"],
+    ships: CAPSULES,
     hot: ["Corporations losing the most characters", "biomassed"],
   },
   "new-corporations": {
     tab: "New corporations",
     ...MOVE_COPY["new-corporations"],
-    ship: [32880, "Venture frigate"],
+    ships: STARTER_SHIPS,
     hot: ["Alliances taking in new corporations", "new corps"],
   },
 };
@@ -143,9 +144,7 @@ async function MovesView({
           </p>
         </div>
         <Photo
-          typeId={KIND[kind].ship[0]}
-          alt={KIND[kind].ship[1]}
-          caption={KIND[kind].ship[1]}
+          pool={KIND[kind].ships}
           priority
           index={2}
           className="aspect-[16/10] lg:col-span-5 lg:aspect-auto lg:min-h-[clamp(18rem,24cqi,32rem)]"

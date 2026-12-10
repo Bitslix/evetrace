@@ -6,6 +6,7 @@ import { Photo } from "@/components/photo";
 import { PAGE_COPY } from "@/lib/page-copy";
 import { REPO_URL } from "@/lib/repo";
 import { pageMetadata } from "@/lib/seo";
+import { TITANS } from "@/lib/ships";
 
 export const metadata: Metadata = pageMetadata({
   title: "About",
@@ -132,9 +133,7 @@ export default function AboutPage() {
           </p>
         </div>
         <Photo
-          typeId={11567}
-          alt="Avatar-class titan"
-          caption="Avatar titan"
+          pool={TITANS}
           className="aspect-[16/10] lg:col-span-5 lg:aspect-auto lg:min-h-[clamp(18rem,28cqi,36rem)]"
           priority
           index={1}
