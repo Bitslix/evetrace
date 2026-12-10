@@ -13,7 +13,8 @@ const usage = `evetrace worker CLI
   pnpm worker enqueue <job-type> [json-payload]  put a job on the queue
   pnpm worker status                             queue statistics per job type
   pnpm worker jobs                               list known job types
-  pnpm worker backup <file>                      consistent copy of the database, safe while running
+  pnpm worker backup <file>                      consistent copy of the database, safe while running,
+                                                 checked with PRAGMA quick_check
   pnpm worker seed --corp <id> | --alliance <id> | --character <id>
                    [--depth 1|2] [--pages 2] [--max-members 500]
                                                  crawl one entity + its members completely (dev data)
@@ -66,10 +67,29 @@ async function main() {
         const target = resolve(process.env.INIT_CWD ?? process.cwd(), args[0]);
         mkdirSync(dirname(target), { recursive: true });
         const t = Date.now();
-        // SQLite's online backup API: copies page by page and lets the worker keep writing meanwhile.
-        await ctx.db.$client.backup(target);
+        // SQLite's online backup API. After the first step it copies everything in one: a backup
+        // taken in small steps starts over whenever the running worker writes, and on a busy
+        // database of several GB it might never finish. One step reads a single snapshot; in WAL
+        // mode the worker keeps writing meanwhile.
+        await ctx.db.$client.backup(target, { progress: () => 2 ** 30 });
         const mb = (statSync(target).size / 1048576).toFixed(1);
         console.log(`backup written to ${target} (${mb} MB in ${((Date.now() - t) / 1000).toFixed(1)} s)`);
+        // A backup that cannot be opened is no backup: check the copy, never the live database.
+        // Opened with the driver of the live connection (the worker has no direct dependency on it).
+        const Driver = ctx.db.$client.constructor as new (
+          file: string,
+          options: { readonly: boolean; fileMustExist: boolean },
+        ) => typeof ctx.db.$client;
+        const copy = new Driver(target, { readonly: true, fileMustExist: true });
+        try {
+          const rows = copy.pragma("quick_check") as { quick_check: string }[];
+          const result = rows.map((r) => r.quick_check);
+          if (result.length !== 1 || result[0] !== "ok")
+            throw new Error(`backup check failed: ${result.slice(0, 5).join("; ")}`);
+          console.log("backup check: ok");
+        } finally {
+          copy.close();
+        }
         break;
       }
       case "jobs":

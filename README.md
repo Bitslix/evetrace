@@ -275,8 +275,31 @@ docker compose exec -w /app worker pnpm worker backup /data/backup.db  # with Do
 docker compose cp worker:/data/backup.db ./evetrace-backup.db
 ```
 
-The backup uses SQLite's online backup API, so the worker keeps running while it copies. To restore, stop
-both services and put the backup in place of `evetrace.db` (and delete any `evetrace.db-wal` / `-shm` next to it).
+The backup uses SQLite's online backup API, so the worker keeps running while it copies, and the command checks
+the copy with `PRAGMA quick_check` before it reports success.
+
+**Daily backups with Docker:** `scripts/backup-db.sh` lets the worker make that copy, compresses it with zstd
+into `backups/evetrace-<date>.db.zst` and keeps only the newest two (`BACKUP_KEEP=3` keeps three). Every step
+runs at the lowest CPU and I/O priority, and a failed run leaves the existing backups alone. It needs `zstd` on
+the host and free space of about 1.3 times the database. Run it from cron, for example every night at 00:00 (the
+server's time zone):
+
+```bash
+echo '0 0 * * * root /opt/evetrace/scripts/backup-db.sh >> /var/log/evetrace-backup.log 2>&1' \
+  > /etc/cron.d/evetrace-backup
+```
+
+To restore:
+
+```bash
+docker compose stop web worker
+zstd -d -f backups/evetrace-20261211-000000.db.zst -o data/evetrace.db
+rm -f data/evetrace.db-wal data/evetrace.db-shm
+chown 1000:1000 data/evetrace.db
+docker compose start worker web
+```
+
+Without the script, put a plain backup in place of `evetrace.db` the same way.
 
 ### Make it your own
 

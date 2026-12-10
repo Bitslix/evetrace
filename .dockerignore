@@ -5,6 +5,7 @@
 **/playwright-report
 **/blob-report
 data
+backups
 .env
 # Secrets and backups (.env.worker, .env.bak-*) stay out of the build context.
 .env.*
