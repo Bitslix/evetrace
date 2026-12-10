@@ -27,6 +27,7 @@ import { OWNERSHIP_LABEL, OwnershipCard } from "@/components/ownership-card";
 import { EntityPageSkeleton } from "@/components/page-skeleton";
 import { PendingEntity } from "@/components/pending";
 import { PvpPanel, pvpSummary } from "@/components/pvp-panel";
+import { RefreshStatusHint, type StatusCopy } from "@/components/refresh-status";
 import { SecStatus } from "@/components/sec-status";
 import { SkillEstimateLine } from "@/components/skill-estimate-line";
 import { Stat } from "@/components/stat";
@@ -38,6 +39,7 @@ import { type ActivityData, getActivity } from "@/lib/data/activity";
 import { getCharacterAlts } from "@/lib/data/alts";
 import { type CharacterPage, getCharacterPage } from "@/lib/data/characters";
 import {
+  kv,
   requestKillmailBackfill,
   requestRefresh,
   requestSkillEstimate,
@@ -45,15 +47,45 @@ import {
 } from "@/lib/data/db";
 import { getOwnership, type Ownership } from "@/lib/data/ownership";
 import { getPvpView, type PvpView } from "@/lib/data/pvp";
-import { getRefreshStatus } from "@/lib/data/queue";
+import { getJobStatus, getRefreshStatus, type RefreshStatus } from "@/lib/data/queue";
 import { getSkillEstimate, type SkillEstimateView } from "@/lib/data/skills";
-import { getCharacterTimeline, type CharacterTimeline as TimelineData } from "@/lib/data/timeline";
+import {
+  getCharacterTimeline,
+  type CharacterTimeline as TimelineData,
+  withLifetimeKills,
+} from "@/lib/data/timeline";
 import { type CharacterWars, getCharacterWars } from "@/lib/data/wars";
 import { fmtDate, fmtDateTime, fmtDuration, fmtIsk, fmtNum, fmtRelative } from "@/lib/format";
 import { plausibleId, resolveIdParam } from "@/lib/route-id";
 import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
 
 const DAY = 86_400;
+
+const KILLMAILS_COPY: StatusCopy = {
+  failed: "Loading killmails from zKillboard failed",
+  failedTitle: "The worker gave up after several attempts. A later visit tries again.",
+  running: "Loading killmails from zKillboard now…",
+  runningTitle: "The worker is fetching this pilot's killmails; the timeline fills in by itself.",
+  retrying: "Loading killmails from zKillboard failed",
+  deferred: "Loading killmails · waiting for zKillboard",
+  deferredTitle: "zKillboard allows one request per second; the worker continues by itself.",
+  queued: "Loading killmails from zKillboard",
+  queuedNoun: "zKillboard requests",
+  idle: "Loading killmails from zKillboard…",
+  idleTitle: "The fetch is queued; the timeline fills in once the worker is done.",
+};
+
+const WAITING = new Set<RefreshStatus["state"]>(["queued", "running", "deferred", "retrying"]);
+
+/**
+ * The worker's zKillboard fetches that feed the Killmails lane (our latest killmails, the lifetime
+ * monthly totals): the one still to come, running first. null when both are done.
+ */
+function killmailFetch(id: number, stats: RefreshStatus): RefreshStatus | null {
+  const pull = getJobStatus("killmail-backfill", `killmail-backfill:character:${id}`);
+  const waiting = [pull, stats].filter((s) => WAITING.has(s.state));
+  return waiting.find((s) => s.state === "running") ?? waiting[0] ?? null;
+}
 
 export async function generateMetadata({ params }: PageProps<"/character/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -112,9 +144,12 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
   // already stored is shown here (a page view queues no scoring: crawlers would flood the queue).
   const storedAlts = getCharacterAlts(id, false);
   const altCount = storedAlts.status === "ready" ? storedAlts.data.candidates.length : null;
+  // The last killmail pull from zKillboard: part of the cache keys below, so the timeline and the
+  // activity row show the pulled killmails as soon as the worker is done, not minutes later.
+  const killsAt = kv(`killmail-backfill:character:${id}`)?.updatedAt ?? 0;
   const [timeline, activity, ownership, wars, skills, pvp] = await Promise.all([
-    getCharacterTimeline(id),
-    getActivity("character", id),
+    getCharacterTimeline(id, killsAt),
+    getActivity("character", id, killsAt),
     getOwnership(id),
     getCharacterWars(
       id,
@@ -247,6 +282,8 @@ function CharacterDetails({
   const pvpLevel = pvpProfile(pvp.stats);
   // zKillboard's lifetime totals beat our own table, which only holds the latest few hundred.
   const lifetime = pvp.stats?.totals;
+  // Still pulling killmails from zKillboard: the Killmails lane says so and the page polls until done.
+  const fetching = killmailFetch(info.id, pvp.status);
   const corpLabel = (id: number) => {
     const h = history.find((x) => x.corporation_id === id);
     return h?.corp_ticker ? `[${h.corp_ticker}]` : (h?.corp_name ?? `#${id}`);
@@ -442,12 +479,20 @@ function CharacterDetails({
           <Card>
             <CardContent>
               <CharacterTimeline
-                data={timeline}
+                data={{ ...timeline, kills: withLifetimeKills(timeline.kills, pvp.stats) }}
                 now={now}
                 characterId={info.id}
                 wars={wars.spans}
                 dodges={dodges}
+                killsLoading={fetching !== null}
               />
+              {fetching && (
+                <RefreshStatusHint
+                  status={fetching}
+                  copy={KILLMAILS_COPY}
+                  className="mt-2 text-xs text-muted-foreground"
+                />
+              )}
             </CardContent>
           </Card>
         </DossierPanel>
@@ -457,6 +502,7 @@ function CharacterDetails({
         <DossierPanel value="activity" label="Activity">
           <ActivityPanel
             data={activity}
+            lifetime={pvp.stats}
             scope="character"
             zkill={{ kind: "character", id: info.id }}
             summary={false}

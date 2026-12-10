@@ -272,3 +272,31 @@ export function pvpProfile(stats: PvpStats | null): PvpProfile {
     gang: top(all, GANG_BUCKETS, kills, "kills"),
   };
 }
+
+/**
+ * Kills and losses per month ("2014-06") for an activity chart: our own killmails cover only the
+ * live feed and zKillboard's latest ~200, its monthly totals the whole career. Each month takes the
+ * larger count of the two (the current month can be ahead in our own table). Oldest first.
+ */
+export function lifetimeMonthly(
+  ours: readonly { month: string; kills: number; losses: number }[],
+  stats: PvpStats | null | undefined,
+): { month: string; kills: number; losses: number }[] {
+  if (!stats?.months.length) return [...ours];
+  const byMonth = new Map(ours.map((m) => [m.month, { ...m }]));
+  for (const m of stats.months) {
+    const row = byMonth.get(m.month) ?? { month: m.month, kills: 0, losses: 0 };
+    row.kills = Math.max(row.kills, m.shipsDestroyed);
+    row.losses = Math.max(row.losses, m.shipsLost);
+    byMonth.set(m.month, row);
+  }
+  return [...byMonth.values()].sort((a, b) => (a.month < b.month ? -1 : 1));
+}
+
+/** Lifetime kills per gang size from zKillboard's labels; empty when it has none. */
+export function lifetimeGangSizes(stats: PvpStats | null | undefined): { bucket: string; kills: number }[] {
+  const labels = stats?.labels.alltime ?? {};
+  return GANG_BUCKETS.map(([key, label]) => ({ bucket: label, kills: labels[key]?.d ?? 0 })).filter(
+    (g) => g.kills > 0,
+  );
+}

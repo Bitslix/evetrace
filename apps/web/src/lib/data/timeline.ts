@@ -1,4 +1,5 @@
 import "server-only";
+import { lifetimeMonthly, type PvpStats } from "@evetrace/analysis";
 import { cacheLife, cacheTag } from "next/cache";
 import { all, get } from "./db";
 
@@ -29,7 +30,11 @@ export interface CharacterTimeline {
 }
 
 /** Swimlane data for the character timeline: corps → alliances → events → sec status → activity. */
-export async function getCharacterTimeline(id: number): Promise<CharacterTimeline> {
+/**
+ * `killsAt`: when the worker last pulled this pilot's killmails from zKillboard. It is part of the
+ * cache key, so a finished pull shows at once instead of after the cache's few minutes.
+ */
+export async function getCharacterTimeline(id: number, _killsAt = 0): Promise<CharacterTimeline> {
   "use cache";
   cacheTag(`character:${id}`);
 
@@ -123,4 +128,17 @@ export async function getCharacterTimeline(id: number): Promise<CharacterTimelin
   if (birthday === null || corps.length === 0) cacheLife("seconds");
   else cacheLife("minutes");
   return { birthday, corps, alliances, events, sec, kills };
+}
+
+/**
+ * Killmails per month for the timeline, completed with zKillboard's lifetime monthly totals (see
+ * lifetimeMonthly): our own table holds only the live feed and the latest ~200.
+ */
+export function withLifetimeKills(kills: CharacterTimeline["kills"], stats: PvpStats | null | undefined) {
+  if (!stats?.months.length) return kills;
+  const month = (t: number) => new Date(t * 1000).toISOString().slice(0, 7);
+  return lifetimeMonthly(
+    kills.map((k) => ({ month: month(k.t), kills: k.kills, losses: k.losses })),
+    stats,
+  ).map((m) => ({ t: Date.parse(`${m.month}-01T00:00:00Z`) / 1000, kills: m.kills, losses: m.losses }));
 }
