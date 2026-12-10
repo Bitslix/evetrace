@@ -193,6 +193,8 @@ To update, run `scripts/deploy.sh`. It pulls, builds the new images while the ol
 replaces the worker, then starts the new web container next to the old one and retires the old one once the new
 one answers, so visitors are not dropped. `ONLY=web scripts/deploy.sh` builds and swaps only the web container and
 leaves the worker running, for changes that touch no migrations or shared packages; `ONLY=worker` does the reverse.
+After a successful deploy it removes the images of earlier EVETrace builds and trims Docker's build cache to 4 GB
+(`BUILD_CACHE=8gb` keeps more), so building on the server does not fill the disk; other projects' images stay.
 The web swap needs a reverse proxy that reaches the web container through a shared Docker network instead of a
 published port, for example a `docker-compose.override.yml` like this:
 
