@@ -83,7 +83,7 @@ export function CharacterTimeline({
   characterId,
   wars = [],
   dodges = [],
-  killsLoading = false,
+  killsLoading = null,
 }: {
   data: TimelineData;
   now: number;
@@ -91,8 +91,11 @@ export function CharacterTimeline({
   /** War time of the character's corps, clipped to the stints. */
   wars?: CharacterWarSpan[];
   dodges?: TimelineDodge[];
-  /** The worker is pulling killmails from zKillboard: the Killmails lane says so until it is done. */
-  killsLoading?: boolean;
+  /**
+   * The worker is pulling killmails from zKillboard: the Killmails lane says how far it is (queue
+   * position, retry) until it is done.
+   */
+  killsLoading?: { text: string; title: string } | null;
 }) {
   const router = useRouter();
   const [ref, width] = useWidth();
@@ -168,7 +171,7 @@ export function CharacterTimeline({
   const segments = (segs: TimelineSegment[], laneKey: "corp" | "alliance") => {
     const { y, h } = lane(laneKey);
     const ext = extents(segs);
-    return segs.map((s) => {
+    return segs.map((s, i) => {
       const span = ext.get(s);
       if (!span) return null;
       const [x0, x1] = span;
@@ -181,7 +184,8 @@ export function CharacterTimeline({
       return (
         // biome-ignore lint/a11y/noStaticElementInteractions: SVG mark with hover readout; same data is in the history table
         <g
-          key={`${laneKey}-${s.id}-${s.start}`}
+          // biome-ignore lint/suspicious/noArrayIndexKey: ESI lists some stints twice with the same corp and start; the list is fixed per render
+          key={`${laneKey}-${s.id}-${s.start}-${i}`}
           className="cursor-pointer"
           onPointerEnter={() => setHover({ kind: "segment", lane: laneKey, seg: s, x: x0 + w / 2, y })}
           onPointerLeave={() => setHover(null)}
@@ -494,7 +498,8 @@ export function CharacterTimeline({
                 pointerEvents="none"
                 data-ui="kills-loading"
               >
-                Loading killmails from zKillboard…
+                <title>{killsLoading.title}</title>
+                {killsLoading.text}
               </text>
             )}
           </g>
