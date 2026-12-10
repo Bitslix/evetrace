@@ -11,8 +11,10 @@ import {
   crowdPlayers,
   evidenceKinds,
   levenshtein,
+  nameParts,
   nameSimilarity,
   SIGNAL_MAX,
+  sameScheme,
   scoreAlt,
 } from "./alts";
 
@@ -902,5 +904,74 @@ describe("corp mates fly together", () => {
     });
     const corpPts = (r: typeof onPath) => r.signals.find((s) => s.key === "corp")?.points ?? 0;
     expect(corpPts(onPath)).toBeLessThan(corpPts(offPath));
+  });
+});
+
+describe("a fleet named after one scheme, brought into the corp its founder runs", () => {
+  // Havok-X1H-L001 founded X1H Tactical Response (43 members); ten months later a set of ten,
+  // Havok-X1B-PS021 … PS030, was created in half an hour and joined it in the same minute.
+  const fleet = (set: number | undefined, role: "ceo" | "creator" | null = "ceo") => ({
+    corpId: 98827417,
+    corpName: "X1H Tactical Response",
+    members: 43,
+    overlapDays: 0.1,
+    role,
+    ...(set ? { set } : {}),
+  });
+  const founder: AltFeatures = {
+    ...base,
+    nameA: "Havok-X1H-L001",
+    nameB: "Havok-X1B-PS021",
+    birthdayDeltaDays: 302,
+    sameCorp: true,
+    commonNameParts: new Set(["havok"]),
+  };
+
+  it("reads both names as one scheme, not as a series or a shared common word", () => {
+    const n = nameSimilarity("Havok-X1H-L001", "Havok-X1B-PS021", new Set(["havok"]));
+    expect(n.kind).toBe("scheme");
+    expect(n.value).toBe(0.5);
+    // The same series stays a series.
+    expect(nameSimilarity("Havok-X1H-L001", "Havok-X1H-L023").kind).toBe("series");
+  });
+
+  it("asks for a template: codes and a numbered last part, not words", () => {
+    const scheme = (a: string, b: string) => sameScheme(nameParts(a), nameParts(b));
+    expect(scheme("Havok-X1H-L001", "Havok-X1H-PS021")).toBe(true);
+    expect(scheme("Havok-X1H-L001", "Havok-X1B-PS021")).toBe(true);
+    // Codes two characters apart, or of another length.
+    expect(scheme("Havok-X1H-L001", "Havok-Y2B-PS021")).toBe(false);
+    expect(scheme("Havok-X1H-L001", "Havok-X12H-L021")).toBe(false);
+    // Plain words between, another leading word, numbers of another width, no number at all.
+    expect(scheme("Havok Red 001", "Havok Rod 021")).toBe(false);
+    expect(scheme("Havok-X1H-L001", "Chaos-X1H-L021")).toBe(false);
+    expect(scheme("Havok-X1H-L001", "Havok-X1B-PS21")).toBe(false);
+    expect(scheme("Havok-X1H-L001", "Havok-X1B-Yieldmaster")).toBe(false);
+    expect(scheme("John Doe 001", "John Dee 042")).toBe(false);
+  });
+
+  it("lists the founder once the set joined the corp they run", () => {
+    const r = scoreAlt({ ...founder, sharedCorps: [fleet(10)] });
+    expect(r.signals.map((s) => s.key)).toEqual(expect.arrayContaining(["name", "batch", "corp"]));
+    expect(r.signals.find((s) => s.key === "corp")?.label).toBe("Set joined their corp");
+    expect(altListed(r)).toBe(true);
+    expect(r.score).toBeLessThan(55);
+  });
+
+  it("does not list them without the set joining, or without a scheme", () => {
+    // Only joined the corp, alone: a recruit with a similar name.
+    expect(altListed(scoreAlt({ ...founder, sharedCorps: [fleet(undefined)] }))).toBe(false);
+    // Neither CEO nor creator: a fleet joining someone else's corp.
+    expect(altListed(scoreAlt({ ...founder, sharedCorps: [fleet(10, null)] }))).toBe(false);
+    // A set joining the corp of a player with an unrelated name.
+    const other = scoreAlt({ ...founder, nameA: "Kraygorn Maulerant", sharedCorps: [fleet(10)] });
+    expect(altListed(other)).toBe(false);
+  });
+
+  it("lists the founder's own series as soon as it joins too", () => {
+    const r = scoreAlt({ ...founder, nameB: "Havok-X1H-L023", sharedCorps: [fleet(10)] });
+    expect(altListed(r)).toBe(true);
+    // Not yet: the name alone, numbers 22 apart.
+    expect(altListed(scoreAlt({ ...founder, nameB: "Havok-X1H-L023", sameCorp: false }))).toBe(false);
   });
 });

@@ -68,6 +68,11 @@ export interface SharedCorp {
   overlapDays: number;
   /** One of the two is the corp's CEO or its creator. */
   role: "ceo" | "creator" | null;
+  /**
+   * The other one joined within minutes of characters of its own set (created together, numbered
+   * or near-identical names), this many in all, into the corp the first one runs. Unset when none.
+   */
+  set?: number;
 }
 
 export interface AltFeatures {
@@ -100,7 +105,10 @@ export interface AltFeatures {
   /** 24 buckets (UTC hour), killmails. */
   hoursA: readonly number[];
   hoursB: readonly number[];
-  /** Small player corps (≤ 25 members) they were in together. */
+  /**
+   * Small player corps (≤ 25 members) they were in together, and corps of up to
+   * {@link FOUNDER_CORP_MAX} that one of the two runs.
+   */
   sharedCorps?: SharedCorp[];
   /**
    * Occasions (system, half hour) on which both appear on different small-gang killmails in the same
@@ -284,6 +292,16 @@ export function corpSizeThen(c: Pick<SharedCorp, "members" | "peers" | "passed">
   return Math.max(c.members, Math.round(c.peers ?? 0), passed >= PUBLIC_CORP_PASSED ? passed : 0);
 }
 
+/**
+ * Corps up to this size count for {@link SharedCorp.set}: one player's fleet in the corp they run.
+ * Above it a corp is a real organisation whose CEO many players' sets join.
+ */
+export const FOUNDER_CORP_MAX = 100;
+/** A set this large joining at once is one player's characters, not a group of friends. */
+export const FOUNDER_SET_MIN = 3;
+/** Points for a set that joined the corp the other one runs: corp evidence of its own, no more. */
+const FOUNDER_SET_POINTS = 18;
+
 /** Points for a shared corp by its size: in a corp of one to five, most members are one player. */
 function corpSizePoints(members: number): number {
   if (members <= 2) return 40;
@@ -399,7 +417,8 @@ export type NameMatch =
   | "typo"
   | "short"
   | "single"
-  | "part";
+  | "part"
+  | "scheme";
 
 /**
  * Capital I and small l look the same in the game's font, so "SixShooter IllIlIllIl" and
@@ -428,6 +447,34 @@ export function initialSwap(pa: readonly string[], pb: readonly string[]): numbe
     at = i;
   }
   return at;
+}
+
+/** A code part of a naming scheme: short, with a digit ("x1h", "b7"). */
+const CODE_PART = /^(?=.*\d)[\p{L}\p{N}]{2,4}$/u;
+/** The numbered last part of a naming scheme: a short letter prefix and at least three digits. */
+const SCHEME_NUMBER = /^(\p{L}{0,3})(\d{3,})$/u;
+
+/**
+ * Two names built from one template: the same leading word, the same short codes or codes one
+ * character apart, and a numbered last part with as many digits ("Havok-X1H-L001" /
+ * "Havok-X1B-PS021"). A player running a fleet of characters names each set after one scheme and
+ * numbers within it. Not two names of one series (that is the numbered series) and not plain words
+ * between the leading word and the number: those are a player's own name, not a template.
+ */
+export function sameScheme(pa: readonly string[], pb: readonly string[]): boolean {
+  if (pa.length !== pb.length || pa.length < 3) return false;
+  const first = pa[0] as string;
+  if (first !== pb[0] || first.length < 3) return false;
+  const la = (pa[pa.length - 1] as string).match(SCHEME_NUMBER);
+  const lb = (pb[pb.length - 1] as string).match(SCHEME_NUMBER);
+  if (!la || !lb || (la[2] as string).length !== (lb[2] as string).length) return false;
+  for (let i = 1; i < pa.length - 1; i++) {
+    const x = pa[i] as string;
+    const y = pb[i] as string;
+    if (!CODE_PART.test(x) || !CODE_PART.test(y)) return false;
+    if (x !== y && (x.length !== y.length || levenshtein(x, y) !== 1)) return false;
+  }
+  return true;
 }
 
 export interface NameSimilarity {
@@ -504,6 +551,9 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
       }
     }
   }
+
+  // One naming scheme with another code or series letter: a weak hint for the corp history to back.
+  if (!numbered && sameScheme(pa, pb)) add(0.5, "scheme", `the same naming scheme (“${a}” / “${b}”)`);
 
   // Alt suffix: the same name with "Alt", "Cyno", "Jr" … or a number word added.
   const core = (p: string[]) => p.filter((t) => !ALT_WORDS.has(t) && !/^\d+$/.test(t) && !ROMAN[t]).join(" ");
@@ -589,6 +639,11 @@ function rolledTogether(a: CrowdMember, b: CrowdMember): boolean {
   return a.id >= SEQUENTIAL_IDS && b.id >= SEQUENTIAL_IDS && Math.abs(a.id - b.id) <= ID_DAY;
 }
 
+/** Two characters of one set: created within a day of each other, with numbered or near-identical names. */
+export function sameSet(a: CrowdMember, b: CrowdMember): boolean {
+  return Boolean(a.name && b.name && rolledTogether(a, b) && nameSimilarity(a.name, b.name).value >= 0.9);
+}
+
 /**
  * How many players a crowd of characters that moved together stands for. A set of characters with
  * numbered or near-identical names, created within a day of each other ("zyc001" … "zyc014"), is
@@ -609,10 +664,8 @@ export function crowdPlayers(members: readonly CrowdMember[]): number {
   };
   for (let i = 0; i < n; i++)
     for (let j = i + 1; j < n; j++) {
-      const a = members[i] as CrowdMember;
-      const b = members[j] as CrowdMember;
-      if (!a.name || !b.name || find(i) === find(j) || !rolledTogether(a, b)) continue;
-      if (nameSimilarity(a.name, b.name).value >= 0.9) parent[find(i)] = find(j);
+      if (find(i) !== find(j) && sameSet(members[i] as CrowdMember, members[j] as CrowdMember))
+        parent[find(i)] = find(j);
     }
   return new Set(members.map((_, i) => find(i))).size;
 }
@@ -636,6 +689,7 @@ const NAME_KIND: Record<NameMatch, string> = {
   typo: "Names a few letters apart",
   short: "Short names one letter or number apart",
   part: "A shared name part",
+  scheme: "The same naming scheme",
 };
 
 export function scoreAlt(f: AltFeatures): AltScore {
@@ -811,16 +865,21 @@ export function scoreAlt(f: AltFeatures): AltScore {
   // corps say nothing here. The best corp counts fully, further ones a quarter.
   // The size is the larger of today's and the one back then: corps shrink when players leave, and a
   // PvP corp of thirty that is down to five today is no private corp.
+  // A set of characters rolled together that joins, within minutes, the corp the other one runs is
+  // one player bringing a fleet home, whatever the corp's size (up to FOUNDER_CORP_MAX): friends do
+  // not create a dozen numbered characters for someone else's corp. It counts from the first day.
   const corps6 = (f.sharedCorps ?? [])
     .map((c) => {
       const members = corpSizeThen(c);
       const size = corpSizePoints(members);
-      if (size === 0 || c.overlapDays < 1) return null;
+      const founder = c.role && (c.set ?? 0) >= FOUNDER_SET_MIN ? FOUNDER_SET_POINTS : 0;
       // A player's own corp holds their characters for years; friends found a small corp, or
       // join one, for a few months. Full weight after two years.
       const duration = 0.15 + 0.85 * Math.min(1, c.overlapDays / 730) ** 0.6;
       const role = c.role && members <= 10 ? 8 : 0;
-      return { c, members, pts: (size + role) * duration };
+      const shared = size === 0 || c.overlapDays < 1 ? 0 : (size + role) * duration;
+      if (shared === 0 && founder === 0) return null;
+      return { c, members, pts: Math.max(shared, founder), founder: founder > shared };
     })
     .filter((x) => x !== null)
     .sort((a, b) => b.pts - a.pts);
@@ -837,13 +896,22 @@ export function scoreAlt(f: AltFeatures): AltScore {
       best.members > c.members
         ? `${c.members} member${c.members === 1 ? "" : "s"} today, but ${(c.passed ?? 0) >= PUBLIC_CORP_PASSED && (c.passed ?? 0) >= Math.round(c.peers ?? 0) ? `${c.passed} players passed through` : `about ${Math.round(c.peers ?? 0)} players were members at a time`} while both were there`
         : `${c.members} member${c.members === 1 ? "" : "s"}`;
-    if (pts >= 0.5)
+    const runs = c.role === "ceo" ? "CEO" : "creator";
+    if (pts >= 0.5 && best.founder)
+      signals.push({
+        key: "corp",
+        label: "Set joined their corp",
+        points: round(pts),
+        max: SIGNAL_MAX.corp,
+        detail: `A set of ${c.set} characters created together, one of the two among them, joined ${c.corpName ?? `#${c.corpId}`} (${c.members} member${c.members === 1 ? "" : "s"}) within minutes; the other is its ${runs}${rest.length ? `; ${rest.length} more small corp${rest.length === 1 ? "" : "s"} shared` : ""}`,
+      });
+    else if (pts >= 0.5)
       signals.push({
         key: "corp",
         label: "Small corp together",
         points: round(pts),
         max: SIGNAL_MAX.corp,
-        detail: `Together in ${c.corpName ?? `#${c.corpId}`} (${size}) for ${fmtSpan(c.overlapDays)}${c.role ? `; one of the two is its ${c.role === "ceo" ? "CEO" : "creator"}` : ""}${rest.length ? `; ${rest.length} more small corp${rest.length === 1 ? "" : "s"} shared` : ""}`,
+        detail: `Together in ${c.corpName ?? `#${c.corpId}`} (${size}) for ${fmtSpan(c.overlapDays)}${c.role ? `; one of the two is its ${runs}` : ""}${rest.length ? `; ${rest.length} more small corp${rest.length === 1 ? "" : "s"} shared` : ""}`,
       });
   }
 
@@ -865,11 +933,15 @@ export function scoreAlt(f: AltFeatures): AltScore {
   // explanations; together they describe one player rolling and moving a set of characters, which
   // friends do not. The strongest part counts, a second one adds 10.
   // A name that is only alike (written differently, parts swapped, a single name inside a full one,
-  // short names one letter apart)
+  // short names one letter apart, one naming scheme)
   // needs the corp history to back it up: shared corps or moves, not the creation date alone.
   const strongName = n.value >= 0.9;
   const alikeName =
-    n.kind === "spelling" || n.kind === "swapped" || n.kind === "single" || n.kind === "short";
+    n.kind === "spelling" ||
+    n.kind === "swapped" ||
+    n.kind === "single" ||
+    n.kind === "short" ||
+    n.kind === "scheme";
   if (n.kind && (strongName || alikeName)) {
     const moves = f.syncEvents.filter((e) => e.joinTight || e.leaveTight).length;
     const together = Boolean(f.sameCorp) || (f.career?.togetherDays ?? 0) >= 1;

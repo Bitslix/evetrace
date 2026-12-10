@@ -10,12 +10,15 @@ import {
   type CrowdMember,
   careerOverlap,
   crowdPlayers,
+  FOUNDER_CORP_MAX,
+  FOUNDER_SET_MIN,
   INITIAL_REST_MIN,
   isPlaceholderName,
   nameParts,
   nameSimilarity,
   type SharedCorp,
   type SyncEvent,
+  sameSet,
   scoreAlt,
 } from "./alts";
 
@@ -33,6 +36,22 @@ const BRIEF = 3 * 86_400;
 const DAY = 86_400;
 /** Corps up to this size count as "small" for shared membership. */
 const SMALL_CORP = 25;
+
+/** A join into a corp, for {@link setJoined}. */
+interface JoinRow extends CrowdMember {
+  at: number;
+}
+
+/**
+ * How many characters of one set joined a corp within minutes of this one, counting itself: rolled
+ * together with it and named alike (see {@link sameSet}). 0 when it joined alone.
+ */
+function setJoined(joins: readonly JoinRow[], id: number, at: number): number {
+  const self = joins.find((j) => j.id === id && j.at === at);
+  if (!self) return 0;
+  const n = joins.filter((j) => j.id !== id && Math.abs(j.at - at) <= TIGHT && sameSet(self, j)).length;
+  return n ? n + 1 : 0;
+}
 
 export interface AltProfile {
   id: number;
@@ -424,13 +443,16 @@ export function altScoring(db: SqlReader) {
 
   /**
    * Small player corps (1–25 members per ESI) the main shared with others, with the time they were
-   * members at once and whether one of the two is the corp's CEO or creator.
+   * members at once and whether one of the two is the corp's CEO or creator. Corps up to
+   * {@link FOUNDER_CORP_MAX} too where one of the two is: a set the other brought in counts there.
    */
   function sharedCorps(mainId: number, others: number[] | null): Map<number, SharedCorp[]> {
     const restrict = others ? `and o.character_id in (${list(others)})` : "";
     const out = new Map<number, SharedCorp[]>();
     const ratios = new Map<number, number>();
     const ratioOf = (corp: number) => ratios.get(corp) ?? ratios.set(corp, playerRatio(corp)).get(corp) ?? 1;
+    const joins = new Map<number, JoinRow[]>();
+    const joinsOf = (corp: number) => joins.get(corp) ?? joins.set(corp, corpJoins(corp)).get(corp) ?? [];
     for (const r of all<{
       other: number;
       corpId: number;
@@ -440,6 +462,8 @@ export function altScoring(db: SqlReader) {
       peers: number;
       passed: number;
       role: SharedCorp["role"];
+      lead: "m" | "o" | null;
+      joined: number | null;
     }>(
       `select o.character_id other, c.id corpId, c.name corpName, c.member_count_esi members,
             sum(max(0, min(coalesce(m.end_date, unixepoch()), coalesce(o.end_date, unixepoch()))
@@ -456,14 +480,20 @@ export function altScoring(db: SqlReader) {
                    and x.start_date < min(coalesce(m.end_date, unixepoch()), coalesce(o.end_date, unixepoch()))
                    and coalesce(x.end_date, unixepoch()) > max(m.start_date, o.start_date))) passed,
             case when c.ceo_id in (m.character_id, o.character_id) then 'ceo'
-                 when c.creator_id in (m.character_id, o.character_id) then 'creator' end role
+                 when c.creator_id in (m.character_id, o.character_id) then 'creator' end role,
+            case when c.ceo_id = m.character_id then 'm' when c.ceo_id = o.character_id then 'o'
+                 when c.creator_id = m.character_id then 'm' when c.creator_id = o.character_id then 'o' end lead,
+            max(case when c.ceo_id = m.character_id or (coalesce(c.ceo_id, 0) != o.character_id and c.creator_id = m.character_id)
+                     then o.start_date else m.start_date end) joined
      from char_corp_history m
      join corporations c on c.id = m.corporation_id and c.is_npc = 0
-       and c.member_count_esi between 1 and ${SMALL_CORP}
+       and c.member_count_esi between 1 and ${FOUNDER_CORP_MAX}
      join char_corp_history o on o.corporation_id = m.corporation_id and o.character_id != m.character_id
        and o.is_deleted = 0
        and o.start_date < coalesce(m.end_date, unixepoch()) and coalesce(o.end_date, unixepoch()) > m.start_date
      where m.character_id = ? and m.is_deleted = 0 ${restrict}
+       and (c.member_count_esi <= ${SMALL_CORP}
+            or c.ceo_id in (m.character_id, o.character_id) or c.creator_id in (m.character_id, o.character_id))
      group by o.character_id, c.id
      limit 2000`,
       mainId,
@@ -471,6 +501,10 @@ export function altScoring(db: SqlReader) {
     )) {
       // Counted in players: a set of one player's alts in their own corp is no crowd.
       const ratio = (r.peers ?? 0) > r.members ? ratioOf(r.corpId) : 1;
+      const set =
+        r.lead && r.joined !== null
+          ? setJoined(joinsOf(r.corpId), r.lead === "m" ? r.other : mainId, r.joined)
+          : 0;
       const arr = out.get(r.other) ?? [];
       arr.push({
         corpId: r.corpId,
@@ -480,10 +514,21 @@ export function altScoring(db: SqlReader) {
         passed: Math.round((r.passed ?? 0) * ratio),
         overlapDays: r.overlap / DAY,
         role: r.role,
+        ...(set >= FOUNDER_SET_MIN ? { set } : {}),
       });
       out.set(r.other, arr);
     }
     return out;
+  }
+
+  /** Every join on record into a corp, with the names and birthdays {@link setJoined} compares. */
+  function corpJoins(corpId: number): JoinRow[] {
+    return all<JoinRow>(
+      `select h.character_id id, h.start_date at, c.name, c.birthday from char_corp_history h
+     join characters c on c.id = h.character_id
+     where h.corporation_id = ? and h.is_deleted = 0`,
+      corpId,
+    );
   }
 
   /**
