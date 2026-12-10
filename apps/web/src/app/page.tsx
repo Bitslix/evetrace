@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { EntityImage } from "@/components/entity/entity-image";
 import { DepartureBoard } from "@/components/home/departure-board";
+import { HeroFeature } from "@/components/home/hero-feature";
 import { HeroSearch } from "@/components/home/hero-search";
 import { Fresh, LiveRefresh, LiveValue } from "@/components/home/live";
 import { Photo } from "@/components/photo";
@@ -24,6 +25,7 @@ import {
   getToplists,
   type ToplistRow,
 } from "@/lib/data/dashboard";
+import { getEveEvent } from "@/lib/data/eve-event";
 import { fmtDate, fmtNum } from "@/lib/format";
 import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
 
@@ -55,9 +57,10 @@ export default function Home() {
 /* ------------------------------------------------------------------ hero: name band and rails */
 
 async function Hero() {
-  const [{ counts, status }, { moves, allianceMoves, pick, mover }] = await Promise.all([
+  const [{ counts, status }, { moves, allianceMoves, pick, mover }, event] = await Promise.all([
     getDashboard(),
     getBoard(),
+    getEveEvent(),
   ]);
 
   const facts = [
@@ -116,13 +119,10 @@ async function Hero() {
           ))}
         </div>
 
-        {/* centre, bottom: the photograph */}
-        <Photo
-          typeId={34325}
-          alt="Sisters of EVE logistics station"
-          caption="Sisters of EVE station"
+        {/* centre, bottom: the in-game event running now, or the offer for new players */}
+        <HeroFeature
+          event={event}
           className="order-2 aspect-[16/9] lg:col-span-6 lg:col-start-4 lg:row-start-2 lg:aspect-auto lg:min-h-[clamp(16rem,30cqi,40rem)]"
-          priority
           index={2}
         />
 

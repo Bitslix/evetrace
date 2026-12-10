@@ -191,7 +191,7 @@ function revoke(ctx: JobContext, id: number, reason: string): void {
 /**
  * Keep a linked pilot's skill points current: a page view asks for this every few hours at most,
  * the daily sweep for every link. Uses the stored refresh token (stores the rotated one), reads the
- * skill points, and drops the link when CCP rejects the token.
+ * skill points, and drops the link when Fenris Creations rejects the token.
  */
 export const verifiedSkills = defineJob<{ id: number }>({
   type: "verified-skills",

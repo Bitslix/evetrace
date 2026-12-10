@@ -89,7 +89,7 @@ function Verified({ v, estimate }: { v: VerifiedSkills; estimate: SkillEstimate 
   );
 }
 
-/** CCP's "LOG IN with EVE Online" button: links the pilot through EVE SSO. */
+/** Fenris Creations' "LOG IN with EVE Online" button: links the pilot through EVE SSO. */
 function VerifyButton({ characterId }: { characterId: number }) {
   return (
     <Tooltip>
@@ -115,7 +115,7 @@ function VerifyButton({ characterId }: { characterId: number }) {
           <div className="opacity-80">
             Log in with EVE Online to show your real skill points here instead of the estimate. EVETrace asks
             only for your skill points, nothing else, and shows the total publicly on this page. You can
-            revoke access at any time on CCP's third-party applications page.
+            revoke access at any time on EVE Online's third-party applications page.
           </div>
         </div>
       </TooltipContent>
