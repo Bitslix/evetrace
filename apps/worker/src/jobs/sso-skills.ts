@@ -83,7 +83,7 @@ export const ssoVerify = defineJob<{ code: string; state: string }>({
   concurrency: 2,
   urgent: true,
   async run({ code, state }, ctx) {
-    const done = (result: { characterId: number } | { error: string }) =>
+    const done = (result: { characterId: number; name?: string } | { error: string }) =>
       kvSet(ctx.db, ssoVerifyKey(state), { at: nowSec(), ...result } satisfies SsoVerifyResult);
     const cfg = ssoConfig();
     if (!cfg) {
@@ -143,7 +143,8 @@ export const ssoVerify = defineJob<{ code: string; state: string }>({
         err instanceof EsiThrottledError ? Math.ceil(err.retryAfterMs / 1000) : 30,
       );
     }
-    done({ characterId: id });
+    // The pilot picked at EVE's login, which may not be the one whose page the button was on.
+    done({ characterId: id, name: identity.name });
   },
 });
 

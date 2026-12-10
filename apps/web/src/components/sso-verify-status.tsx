@@ -44,16 +44,54 @@ function Failed({ message, back }: { message: string; back: string }) {
   );
 }
 
+/** The page the button was on, when that was a pilot's. */
+type From = { id: number; name: string | null } | null;
+
+/**
+ * At EVE's login the visitor picked another pilot of their account than the one whose page they
+ * came from. That pilot is verified (the skill points always belong to who logged in); say so and
+ * offer the right one.
+ */
+function OtherPilot({ linked, name, from }: { linked: number; name: string; from: NonNullable<From> }) {
+  const fromName = from.name ?? `pilot ${from.id}`;
+  return (
+    <Shell
+      icon={<CircleCheckIcon className="size-8 text-emerald-600 dark:text-emerald-400" />}
+      title="Verified"
+    >
+      <p className="text-sm text-muted-foreground" data-ui="sso-other-pilot">
+        You logged in as <span className="font-medium text-foreground">{name}</span>, so the skill points of{" "}
+        {name} are verified, not those of {fromName}. To verify {fromName}, log in again and pick {fromName}{" "}
+        at EVE Online.
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button asChild>
+          <a href={`/character/${linked}`}>Open {name}</a>
+        </Button>
+        <Button asChild variant="outline">
+          <a href={`/auth/eve/login?return=${encodeURIComponent(`/character/${from.id}`)}`}>
+            Verify {fromName}
+          </a>
+        </Button>
+      </div>
+    </Shell>
+  );
+}
+
 /** Waits for the worker to check an EVE SSO login, then opens the linked pilot's page. */
-function Waiting({ state, back }: { state: string; back: string }) {
+function Waiting({ state, back, from }: { state: string; back: string; from: From }) {
   const router = useRouter();
   const { result, error } = useWorkerFetch<SsoResponse>(`/api/sso/${state}`);
-  const linked = result?.status === "ready" && "characterId" in result ? result.characterId : null;
+  const ok = result?.status === "ready" && "characterId" in result ? result : null;
+  const linked = ok?.characterId ?? null;
+  const other = linked !== null && from !== null && from.id !== linked;
 
   useEffect(() => {
-    if (linked) router.replace(`/character/${linked}`);
-  }, [linked, router]);
+    if (linked && !other) router.replace(`/character/${linked}`);
+  }, [linked, other, router]);
 
+  if (linked && other && from)
+    return <OtherPilot linked={linked} name={ok?.name || `pilot ${linked}`} from={from} />;
   if (linked)
     return (
       <Shell
@@ -75,7 +113,17 @@ function Waiting({ state, back }: { state: string; back: string }) {
   );
 }
 
-export function SsoVerifyStatus({ state, back, valid }: { state: string; back: string; valid: boolean }) {
+export function SsoVerifyStatus({
+  state,
+  back,
+  from,
+  valid,
+}: {
+  state: string;
+  back: string;
+  from: From;
+  valid: boolean;
+}) {
   if (!valid)
     return (
       <Failed
@@ -83,5 +131,5 @@ export function SsoVerifyStatus({ state, back, valid }: { state: string; back: s
         back={back}
       />
     );
-  return <Waiting state={state} back={back} />;
+  return <Waiting state={state} back={back} from={from} />;
 }

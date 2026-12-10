@@ -71,4 +71,4 @@ export const isSsoState = (s: string) => /^[\w-]{32}$/.test(s);
 export const ssoVerifyKey = (state: string) => `sso-verify:${state}`;
 
 /** How an EVE SSO login ended: the linked pilot, or why it failed. */
-export type SsoVerifyResult = { at: number } & ({ characterId: number } | { error: string });
+export type SsoVerifyResult = { at: number } & ({ characterId: number; name?: string } | { error: string });
