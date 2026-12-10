@@ -1,5 +1,5 @@
 import "server-only";
-import type { PvpMonth } from "@evetrace/analysis";
+import { lifetimeMonthly, type PvpStats } from "@evetrace/analysis";
 import { cacheLife, cacheTag } from "next/cache";
 import { all, get } from "./db";
 
@@ -131,20 +131,14 @@ export async function getCharacterTimeline(id: number, _killsAt = 0): Promise<Ch
 }
 
 /**
- * Killmails per month for the timeline: our own table holds only what the live feed saw and the
- * latest ~200 from zKillboard, while zKillboard's monthly totals cover the whole career. Each month
- * takes the larger count of the two (the current month can be ahead in our own table).
+ * Killmails per month for the timeline, completed with zKillboard's lifetime monthly totals (see
+ * lifetimeMonthly): our own table holds only the live feed and the latest ~200.
  */
-export function withLifetimeKills(kills: CharacterTimeline["kills"], months: PvpMonth[] | undefined) {
-  if (!months?.length) return kills;
-  const byMonth = new Map(kills.map((k) => [k.t, { ...k }]));
-  for (const m of months) {
-    const [y, mo] = m.month.split("-").map(Number) as [number, number];
-    const t = Date.UTC(y, mo - 1, 1) / 1000;
-    const k = byMonth.get(t) ?? { t, kills: 0, losses: 0 };
-    k.kills = Math.max(k.kills, m.shipsDestroyed);
-    k.losses = Math.max(k.losses, m.shipsLost);
-    byMonth.set(t, k);
-  }
-  return [...byMonth.values()].sort((a, b) => a.t - b.t);
+export function withLifetimeKills(kills: CharacterTimeline["kills"], stats: PvpStats | null | undefined) {
+  if (!stats?.months.length) return kills;
+  const month = (t: number) => new Date(t * 1000).toISOString().slice(0, 7);
+  return lifetimeMonthly(
+    kills.map((k) => ({ month: month(k.t), kills: k.kills, losses: k.losses })),
+    stats,
+  ).map((m) => ({ t: Date.parse(`${m.month}-01T00:00:00Z`) / 1000, kills: m.kills, losses: m.losses }));
 }

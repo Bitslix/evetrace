@@ -479,7 +479,7 @@ function CharacterDetails({
           <Card>
             <CardContent>
               <CharacterTimeline
-                data={{ ...timeline, kills: withLifetimeKills(timeline.kills, pvp.stats?.months) }}
+                data={{ ...timeline, kills: withLifetimeKills(timeline.kills, pvp.stats) }}
                 now={now}
                 characterId={info.id}
                 wars={wars.spans}
@@ -502,6 +502,7 @@ function CharacterDetails({
         <DossierPanel value="activity" label="Activity">
           <ActivityPanel
             data={activity}
+            lifetime={pvp.stats}
             scope="character"
             zkill={{ kind: "character", id: info.id }}
             summary={false}

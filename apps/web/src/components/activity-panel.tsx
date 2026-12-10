@@ -1,4 +1,4 @@
-import type { PvpProfile } from "@evetrace/analysis";
+import { lifetimeGangSizes, lifetimeMonthly, type PvpProfile, type PvpStats } from "@evetrace/analysis";
 import { typeIconUrl } from "@evetrace/shared";
 import { Heatmap } from "@/components/charts/heatmap";
 import { InOutBars } from "@/components/charts/in-out-bars";
@@ -24,8 +24,14 @@ export function ActivityPanel({
   scope,
   zkill,
   summary = true,
+  lifetime = null,
 }: {
   data: ActivityData;
+  /**
+   * A pilot's lifetime record from zKillboard: fills the gang sizes and months that our own table
+   * (the live feed and the latest ~200 killmails) cannot.
+   */
+  lifetime?: PvpStats | null;
   scope: "character" | "group";
   /** Whose killmails these are, for the per-month links to zKillboard. */
   zkill: ZkillEntity;
@@ -34,6 +40,10 @@ export function ActivityPanel({
 }) {
   const { totals } = data;
   const killmails = totals.kills + totals.losses;
+  const lifetimeGangs = lifetimeGangSizes(lifetime);
+  const gangs = lifetimeGangs.length ? lifetimeGangs : data.gangSize;
+  const monthly = lifetimeMonthly(data.monthly, lifetime);
+  const fromZkb = lifetime?.months.length ? " Lifetime, from zKillboard." : "";
   if (killmails === 0)
     return (
       <EmptyState title="No killmails on record yet" className="rounded-lg border border-dashed py-14">
@@ -50,6 +60,7 @@ export function ActivityPanel({
             <CardTitle className="text-base">When active</CardTitle>
             <CardDescription>
               Killmails by weekday and hour (UTC). Basis for timezone and alt comparison.
+              {lifetime && " From the killmails on record here: zKillboard gives no hours."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -59,11 +70,13 @@ export function ActivityPanel({
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-base">Kills by gang size</CardTitle>
-            <CardDescription>Number of attackers on the killmail.</CardDescription>
+            <CardDescription>
+              Number of attackers on the killmail.{lifetimeGangs.length ? " Lifetime, from zKillboard." : ""}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <RankedBars
-              rows={data.gangSize.map((g) => ({ key: g.bucket, label: g.bucket, value: g.kills }))}
+              rows={gangs.map((g) => ({ key: g.bucket, label: g.bucket, value: g.kills }))}
               empty="No kills yet."
             />
           </CardContent>
@@ -73,11 +86,11 @@ export function ActivityPanel({
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Kills and losses per month</CardTitle>
-          <CardDescription>Click a bar to open that month on zKillboard.</CardDescription>
+          <CardDescription>Click a bar to open that month on zKillboard.{fromZkb}</CardDescription>
         </CardHeader>
         <CardContent>
           <InOutBars
-            data={data.monthly.map((m) => ({ label: m.month, in: m.kills, out: m.losses }))}
+            data={monthly.map((m) => ({ label: m.month, in: m.kills, out: m.losses }))}
             inLabel="Kills"
             outLabel="Losses"
             zkill={zkill}

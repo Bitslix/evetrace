@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pvpProfile, trimZkbStats } from "./pvp";
+import { lifetimeGangSizes, lifetimeMonthly, pvpProfile, trimZkbStats } from "./pvp";
 
 /** Shape of zKillboard's /api/stats/characterID/<id>/ answer, cut down. */
 const raw = {
@@ -131,5 +131,31 @@ describe("pvpProfile", () => {
     expect(level(250)).toBe("experienced");
     expect(level(1000)).toBe("veteran");
     expect(pvpProfile(null).level).toBe("none");
+  });
+});
+
+describe("lifetime activity from zKillboard", () => {
+  const stats = trimZkbStats(raw);
+
+  it("completes our months with zKillboard's, the larger count per month", () => {
+    const ours = [
+      { month: "2026-11", kills: 3, losses: 0 },
+      { month: "2026-12", kills: 20, losses: 1 },
+    ];
+    expect(lifetimeMonthly(ours, stats)).toEqual([
+      { month: "2014-06", kills: 67, losses: 6 },
+      { month: "2026-11", kills: 3, losses: 0 },
+      { month: "2026-12", kills: 20, losses: 5 },
+    ]);
+    expect(lifetimeMonthly(ours, null)).toEqual(ours);
+  });
+
+  it("reads lifetime kills per gang size from the labels", () => {
+    expect(lifetimeGangSizes(stats)).toEqual([
+      { bucket: "1 attacker", kills: 76 },
+      { bucket: "5–9 attackers", kills: 611 },
+      { bucket: "10–24 attackers", kills: 773 },
+    ]);
+    expect(lifetimeGangSizes(null)).toEqual([]);
   });
 });
