@@ -192,8 +192,9 @@ export function SkillEstimateLine({ view, characterId }: { view: SkillEstimateVi
   return (
     // The stats row gives every tile flex: 1 1 11rem; this one takes a line of its own.
     <div className="basis-full! justify-center!" data-ui="skill-estimate" data-state={status.state}>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+      {/* The text wraps inside its own column, so the login button keeps its place at the right. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 sm:flex-nowrap">
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="text-sm text-muted-foreground">{verified ? "Skill points" : LABEL}</span>
           {body}
         </div>
