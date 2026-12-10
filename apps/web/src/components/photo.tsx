@@ -109,7 +109,19 @@ export function Photo({
       className={`rise relative overflow-hidden rounded-lg bg-black [perspective:900px] max-md:hidden ${className ?? ""}`}
       style={{ "--i": index } as CSSProperties}
     >
-      {/* The whole square render, centred; its edges fade into the starfield. */}
+      {/* The render's own nebula, blurred and stretched across the tile, so the sides are sky too. */}
+      {ship && (
+        <Image
+          unoptimized
+          src={render(ship.typeId)}
+          alt=""
+          aria-hidden
+          fill
+          loading="lazy"
+          className="scale-125 object-cover blur-2xl brightness-[0.6] saturate-[0.9]"
+        />
+      )}
+      {/* The whole square render, centred; its edges fade into the blurred nebula. */}
       <div
         ref={ship3d}
         className="absolute -inset-[4%] flex items-center justify-center will-change-transform [container-type:size]"
