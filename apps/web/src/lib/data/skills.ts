@@ -1,4 +1,5 @@
 import "server-only";
+import { ssoClientId } from "@/lib/sso";
 import { get } from "./db";
 import { getJobStatus, type RefreshStatus } from "./queue";
 
@@ -16,8 +17,23 @@ export interface SkillEstimate {
   computedAt: number;
 }
 
+/** Real skill points of a pilot who linked their character through EVE SSO. */
+export interface VerifiedSkills {
+  totalSp: number;
+  unallocatedSp: number;
+  /** Last read from ESI. */
+  fetchedAt: number;
+  /** First link. */
+  verifiedAt: number;
+  /** The link broke (revoked at CCP, or the character changed accounts): the value is no longer kept current. */
+  revokedAt: number | null;
+}
+
 export interface SkillEstimateView {
   estimate: SkillEstimate | null;
+  verified: VerifiedSkills | null;
+  /** EVE login is set up: the "Verify me" button is offered. */
+  ssoEnabled: boolean;
   /** sde-import has filled the skill tables. */
   hasSkillData: boolean;
   /**
@@ -47,8 +63,17 @@ export function getSkillEstimate(id: number): SkillEstimateView {
   const killmailsChecked = Boolean(
     get<{ ok: number }>(`select 1 ok from kv_cache where key = ?`, `killmail-backfill:character:${id}`),
   );
+  const verified =
+    get<VerifiedSkills>(
+      `select total_sp totalSp, unallocated_sp unallocatedSp, fetched_at fetchedAt, verified_at verifiedAt,
+         revoked_at revokedAt
+       from character_skill_points where character_id = ?`,
+      id,
+    ) ?? null;
   return {
     estimate,
+    verified,
+    ssoEnabled: ssoClientId() !== null,
     hasSkillData,
     killmailsChecked,
     status: getJobStatus("skill-estimate", `skill-estimate:${id}`),

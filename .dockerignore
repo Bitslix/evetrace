@@ -6,6 +6,9 @@
 **/blob-report
 data
 .env
+# Secrets and backups (.env.worker, .env.bak-*) stay out of the build context.
+.env.*
+!.env.example
 .git
 .agents
 *.log

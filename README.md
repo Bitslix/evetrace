@@ -145,6 +145,31 @@ cp .env.example .env
 | `SQLITE_MMAP_MB`               |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                         |
 | `SLOW_QUERY_MS`                |          | –                         | The web app logs SQL statements slower than this                       |
 | `WEB_PORT`                     |          | `3000`                    | Docker Compose only: host port of the web container                    |
+| `EVE_SSO_CLIENT_ID`            |          | –                         | EVE SSO application for "Verify me"; empty = off                       |
+| `EVE_SSO_CLIENT_SECRET`        |          | –                         | Its secret: in `.env.worker`, read by the worker only                  |
+| `SSO_TOKEN_KEY`                |          | –                         | 32 bytes, base64: encrypts stored refresh tokens (`.env.worker`)       |
+
+### "Verify me" (EVE SSO)
+
+Pilots can link their character on its page ("LOG IN with EVE Online") so it shows their real skill
+points instead of the estimate from killmails. EVETrace asks for one scope, `esi-skills.read_skills.v1`,
+and reads nothing else.
+
+1. Create an application at [developers.eveonline.com](https://developers.eveonline.com): scope
+   `esi-skills.read_skills.v1`, callback `<SITE_URL>/auth/eve/callback`.
+2. Put its client id into `.env` as `EVE_SSO_CLIENT_ID`.
+3. Put the secret and a token key into `.env.worker` next to it, which only the worker container loads:
+
+   ```bash
+   printf 'EVE_SSO_CLIENT_SECRET=%s\nSSO_TOKEN_KEY=%s\n' '<secret>' "$(openssl rand -base64 32)" > .env.worker
+   chmod 600 .env.worker
+   ```
+
+The web app only sends the pilot to EVE Online and queues the returned code; the worker trades it for
+tokens, validates the access token (signature, issuer, audience, scope), stores the refresh token
+encrypted and keeps the skill points current. Pilots revoke access on CCP's third-party applications
+page; the last value then stays, marked as no longer verified. Losing `SSO_TOKEN_KEY` only breaks the
+links: pilots log in again.
 
 ### Run with Docker
 
@@ -400,6 +425,9 @@ the same page still cause a single refresh.
 | `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                                                |
 | `zkill-stats`                              | on demand          | Lifetime PvP statistics of one character from the zKillboard API (PewPew tab)                         |
 | `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails and zKillboard's ship list (needs `sde-import`) |
+| `sso-verify`                               | on demand          | "Verify me": trade the EVE SSO code for tokens, check the token, read the pilot's skill points        |
+| `verified-skills`                          | on demand          | Skill points of a linked pilot again (page visit after 6 h); drops the link when CCP revokes it       |
+| `verified-skills-sweep`                    | daily              | Queue `verified-skills` for every link not read for a day; drop old login outcomes                    |
 
 ### Rate limits
 

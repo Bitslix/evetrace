@@ -14,8 +14,8 @@ export function findRepoRoot(start = process.cwd()): string {
 }
 
 /** Minimal .env loader (repo root), so every app/package sees the same settings. */
-export function loadRootEnv(): void {
-  const file = join(findRepoRoot(), ".env");
+export function loadRootEnv(name = ".env"): void {
+  const file = join(findRepoRoot(), name);
   if (!existsSync(file)) return;
   for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
     const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);

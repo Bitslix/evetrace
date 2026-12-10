@@ -17,6 +17,7 @@
     "@evetrace/shared": "workspace:*",
     "croner": "^9.1.0",
     "drizzle-orm": "^0.44.0",
+    "jose": "^6.3.1",
     "tsx": "^4.20.0",
     "yauzl": "^3.4.0"
   },

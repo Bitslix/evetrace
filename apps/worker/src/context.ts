@@ -30,6 +30,8 @@ function dbEtagStore(db: Db): EtagStore {
 
 export function createContext(): JobContext {
   loadRootEnv();
+  // Worker-only secrets (EVE SSO); Docker Compose passes the same file to the worker container.
+  loadRootEnv(".env.worker");
   const userAgent = process.env.USER_AGENT;
   if (!userAgent) throw new Error("USER_AGENT is not set (see .env.example) – ESI requires a contact.");
 

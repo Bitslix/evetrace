@@ -8,6 +8,7 @@ import type {
   EsiIds,
   EsiKillmailRaw,
   EsiName,
+  EsiSkills,
   EsiStatus,
   EsiWar,
 } from "./types";
@@ -138,10 +139,11 @@ export class EsiClient {
     path: string,
     body?: unknown,
     useEtag = true,
+    accessToken?: string,
   ): Promise<EsiResult<T>> {
     await this.acquire();
     try {
-      return await this.send<T>(method, path, body, useEtag);
+      return await this.send<T>(method, path, body, useEtag, accessToken);
     } finally {
       this.release();
     }
@@ -152,6 +154,7 @@ export class EsiClient {
     path: string,
     body: unknown,
     useEtag: boolean,
+    accessToken?: string,
   ): Promise<EsiResult<T>> {
     const route = EsiClient.route(path);
     const group = this.groupOfRoute.get(route);
@@ -168,7 +171,9 @@ export class EsiClient {
       "X-Compatibility-Date": this.opts.compatibilityDate ?? "2025-08-26",
     };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const etagKey = method === "GET" && useEtag ? url : undefined;
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    // Authenticated answers are per pilot and short-lived: no ETag store for them.
+    const etagKey = method === "GET" && useEtag && !accessToken ? url : undefined;
     if (etagKey && this.opts.etagStore) {
       const etag = await this.opts.etagStore.get(etagKey);
       if (etag) headers["If-None-Match"] = etag;
@@ -253,6 +258,11 @@ export class EsiClient {
 
   character(id: number) {
     return this.request<EsiCharacter>("GET", `/characters/${id}/`);
+  }
+
+  /** Needs an SSO access token of that character with scope esi-skills.read_skills.v1. */
+  characterSkills(id: number, accessToken: string) {
+    return this.request<EsiSkills>("GET", `/characters/${id}/skills/`, undefined, false, accessToken);
   }
 
   characterCorpHistory(id: number) {
