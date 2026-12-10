@@ -30,7 +30,7 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-/** An access token the way CCP issues one, with fields replaced as a test needs. */
+/** An access token the way Fenris Creations issues one, with fields replaced as a test needs. */
 function token(over: JWTPayload = {}, expiresIn: string | number = "20m"): Promise<string> {
   return new SignJWT({
     scp: [SKILLS_SCOPE],
@@ -50,7 +50,7 @@ function token(over: JWTPayload = {}, expiresIn: string | number = "20m"): Promi
 const getKey = async () => keys.publicKey;
 
 describe("verifyAccessToken", () => {
-  it("accepts a token from CCP and reads the pilot", async () => {
+  it("accepts a token from Fenris Creations and reads the pilot", async () => {
     const who = await verifyAccessToken(await token(), CLIENT_ID, getKey);
     expect(who).toEqual({
       characterId: PILOT,

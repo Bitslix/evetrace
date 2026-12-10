@@ -85,7 +85,7 @@ export function activeEvent(items: FeedItem[], now: number): (FeedItem & { endsA
   return null;
 }
 
-/** The article's og:image on CCP's CDN, asked for at 1600 px wide (16:9 as published). */
+/** The article's og:image on Fenris Creations' CDN, asked for at 1600 px wide (16:9 as published). */
 export function ogImage(html: string): string | null {
   const m = /<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i.exec(html);
   if (!m?.[1]) return null;

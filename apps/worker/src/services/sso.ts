@@ -3,7 +3,7 @@ import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from "jose";
 
 /**
  * EVE SSO (OAuth 2.0 authorization code flow), worker side: code and refresh-token grants, access
- * token validation as CCP documents it, and encryption of the stored refresh tokens. The client
+ * token validation as Fenris Creations documents it, and encryption of the stored refresh tokens. The client
  * secret and the encryption key live only in the worker's environment.
  */
 
@@ -29,7 +29,7 @@ export function ssoConfig(env: NodeJS.ProcessEnv = process.env): SsoConfig | nul
   return { clientId, clientSecret, tokenKey };
 }
 
-/** CCP rejected the code or refresh token: the link is gone (revoked, transferred, expired). */
+/** Fenris Creations rejected the code or refresh token: the link is gone (revoked, transferred, expired). */
 export class SsoGrantError extends Error {
   constructor(message: string) {
     super(message);
@@ -79,7 +79,7 @@ export function exchangeCode(cfg: SsoConfig, code: string, fetchImpl?: FetchLike
   return tokenRequest(cfg, { grant_type: "authorization_code", code }, fetchImpl);
 }
 
-/** A fresh access token from a stored refresh token; CCP may rotate the refresh token. */
+/** A fresh access token from a stored refresh token; Fenris Creations may rotate the refresh token. */
 export function refreshTokens(
   cfg: SsoConfig,
   refreshToken: string,
@@ -103,7 +103,7 @@ export interface SsoIdentity {
 }
 
 /**
- * Validate an access token (a JWT) as CCP documents it: signature from the published key set,
+ * Validate an access token (a JWT) as Fenris Creations documents it: signature from the published key set,
  * issuer, both audiences (our client id and "EVE Online"), expiry, and our scope. Returns who
  * logged in.
  */

@@ -167,7 +167,7 @@ and reads nothing else.
 
 The web app only sends the pilot to EVE Online and queues the returned code; the worker trades it for
 tokens, validates the access token (signature, issuer, audience, scope), stores the refresh token
-encrypted and keeps the skill points current. Pilots revoke access on CCP's third-party applications
+encrypted and keeps the skill points current. Pilots revoke access on EVE Online's third-party applications
 page; the last value then stays, marked as no longer verified. Losing `SSO_TOKEN_KEY` only breaks the
 links: pilots log in again.
 
@@ -428,7 +428,7 @@ the same page still cause a single refresh.
 | `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails and zKillboard's ship list (needs `sde-import`) |
 | `eve-event`                                | 30 min             | In-game event running now, from EVE Online's news feed (home page artwork)                            |
 | `sso-verify`                               | on demand          | "Verify me": trade the EVE SSO code for tokens, check the token, read the pilot's skill points        |
-| `verified-skills`                          | on demand          | Skill points of a linked pilot again (page visit after 6 h); drops the link when CCP revokes it       |
+| `verified-skills`                          | on demand          | Skill points of a linked pilot again (page visit after 6 h); drops the link when access is revoked    |
 | `verified-skills-sweep`                    | daily              | Queue `verified-skills` for every link not read for a day; drop old login outcomes                    |
 
 ### Rate limits

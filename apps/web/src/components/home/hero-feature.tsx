@@ -10,7 +10,7 @@ import { REFERRAL_SP, REFERRAL_URL } from "@/lib/promo";
 const PROMO_RENDER = "https://images.evetech.net/types/47271/render?size=1024";
 
 const DISCLOSURE =
-  "This is EVE Online's recruitment program. CCP adds the skill points to your new account, and EVETrace may earn an in-game reward from CCP if you subscribe later. It costs you nothing.";
+  "This is EVE Online's recruitment program. Fenris Creations adds the skill points to your new account, and EVETrace may earn an in-game reward from Fenris Creations if you subscribe later. It costs you nothing.";
 
 function Disclosure({ className }: { className?: string }) {
   return (
@@ -48,7 +48,7 @@ function ReferralStrip() {
   );
 }
 
-/** The running event with its artwork, linking to CCP's article. */
+/** The running event with its artwork, linking to Fenris Creations' article. */
 function EventTile({ event }: { event: EveEvent }) {
   return (
     <a
@@ -104,8 +104,8 @@ function ReferralTile() {
           {REFERRAL_SP} skill points free
         </span>
         <p className="max-w-[48ch] text-sm text-white/80">
-          Play free as an Alpha pilot. Sign up through EVETrace and CCP adds {REFERRAL_SP} skill points for
-          skills of your choice, about 20 days of training.
+          Play free as an Alpha pilot. Sign up through EVETrace and Fenris Creations adds {REFERRAL_SP} skill
+          points for skills of your choice, about 20 days of training.
         </p>
         <div className="flex items-center gap-3">
           <a
@@ -127,7 +127,7 @@ function ReferralTile() {
 }
 
 /**
- * The picture tile of the home page: the in-game event running now (artwork from CCP's article),
+ * The picture tile of the home page: the in-game event running now (artwork from Fenris Creations' article),
  * with a slim offer for new players under it; without an event, the offer itself. Decoration
  * like the photographs: hidden on phones, so they never fetch it.
  */

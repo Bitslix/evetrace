@@ -109,7 +109,7 @@ export const characterSso = sqliteTable("character_sso", {
   scopes: text("scopes").notNull(),
   linkedAt: ts("linked_at").notNull(),
   refreshedAt: ts("refreshed_at"),
-  /** The refresh token was rejected (access revoked at CCP, or a character transfer). */
+  /** The refresh token was rejected (access revoked at Fenris Creations, or a character transfer). */
   revokedAt: ts("revoked_at"),
   lastError: text("last_error"),
 });
