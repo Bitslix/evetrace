@@ -346,6 +346,15 @@ const ALT_WORDS = new Set([
   "booster",
   "links",
   "spy",
+  // A streamer's characters: "MrUnluckie" / "MrUnluckie Twitch", "Bob YT".
+  "twitch",
+  "ttv",
+  "youtube",
+  "yt",
+  "stream",
+  "streams",
+  "streamer",
+  "streaming",
 ]);
 const ROMAN: Record<string, number> = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
 
