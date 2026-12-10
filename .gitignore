@@ -16,6 +16,8 @@ next-env.d.ts
 data/*.db
 data/*.db-*
 data/sde/
+# Daily database backups (scripts/backup-db.sh)
+backups/
 
 # Playwright
 apps/web/test-results/
