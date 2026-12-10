@@ -9,7 +9,7 @@ function wait(sec: number): string {
   return `about ${Math.round(sec / 3600)} h`;
 }
 
-interface Hint {
+export interface StatusHint {
   text: string;
   /** Longer explanation for the title tooltip. */
   title: string;
@@ -51,7 +51,8 @@ export const ESI_FETCH_COPY: StatusCopy = {
   idleTitle: "The worker has just loaded this entity; the page catches up in a moment.",
 };
 
-function describe(s: RefreshStatus, now: number, copy: StatusCopy): Hint {
+/** The line to show for a job's state, and how often to poll the page while it is not done. */
+export function describeStatus(s: RefreshStatus, now: number, copy: StatusCopy): StatusHint {
   const place = s.position ? `queue position ${s.position}` : "queued";
   if (s.state === "failed")
     return {
@@ -127,7 +128,7 @@ export function RefreshStatusHint({
   copy?: StatusCopy;
 }) {
   const now = Math.floor(Date.now() / 1000);
-  const hint = describe(status, now, copy);
+  const hint = describeStatus(status, now, copy);
   const Icon = hint.icon === "spin" ? LoaderCircleIcon : hint.icon === "clock" ? ClockIcon : CircleAlertIcon;
   return (
     <span

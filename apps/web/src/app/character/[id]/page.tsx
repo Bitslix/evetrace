@@ -15,6 +15,7 @@ import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityPanel, ActivitySummary } from "@/components/activity-panel";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { ChangeLog } from "@/components/change-log";
 import { CharacterAltsPanel } from "@/components/character-alts-panel";
 import { CharacterTimeline } from "@/components/charts/character-timeline";
@@ -27,7 +28,7 @@ import { OWNERSHIP_LABEL, OwnershipCard } from "@/components/ownership-card";
 import { EntityPageSkeleton } from "@/components/page-skeleton";
 import { PendingEntity } from "@/components/pending";
 import { PvpPanel, pvpSummary } from "@/components/pvp-panel";
-import { RefreshStatusHint, type StatusCopy } from "@/components/refresh-status";
+import { describeStatus, type StatusCopy } from "@/components/refresh-status";
 import { SecStatus } from "@/components/sec-status";
 import { SkillEstimateLine } from "@/components/skill-estimate-line";
 import { Stat } from "@/components/stat";
@@ -284,6 +285,7 @@ function CharacterDetails({
   const lifetime = pvp.stats?.totals;
   // Still pulling killmails from zKillboard: the Killmails lane says so and the page polls until done.
   const fetching = killmailFetch(info.id, pvp.status);
+  const fetchHint = fetching ? describeStatus(fetching, now, KILLMAILS_COPY) : null;
   const corpLabel = (id: number) => {
     const h = history.find((x) => x.corporation_id === id);
     return h?.corp_ticker ? `[${h.corp_ticker}]` : (h?.corp_name ?? `#${id}`);
@@ -484,14 +486,18 @@ function CharacterDetails({
                 characterId={info.id}
                 wars={wars.spans}
                 dodges={dodges}
-                killsLoading={fetching !== null}
+                killsLoading={
+                  fetchHint && {
+                    // "queue position 5 · updater offline" alone would not say what is queued.
+                    text: fetchHint.text.startsWith("Loading")
+                      ? fetchHint.text
+                      : `Loading killmails from zKillboard · ${fetchHint.text}`,
+                    title: fetchHint.title,
+                  }
+                }
               />
-              {fetching && (
-                <RefreshStatusHint
-                  status={fetching}
-                  copy={KILLMAILS_COPY}
-                  className="mt-2 text-xs text-muted-foreground"
-                />
+              {fetchHint?.pollMs && (
+                <AutoRefresh key={fetchHint.pollMs} intervalMs={fetchHint.pollMs} maxTries={240} />
               )}
             </CardContent>
           </Card>
