@@ -155,6 +155,8 @@ export interface BoardMover {
   corps: number;
   /** Corp-hopper verdict from the full player-corp history (see packages/analysis/src/hopper.ts). */
   hopper: HopperVerdict | null;
+  /** Seconds since the character was created, at the time the board was read; null when unknown. */
+  age: number | null;
 }
 
 /** Everything the home board shows beyond the dashboard counts: who moved where, and how often. */
@@ -220,7 +222,7 @@ export async function getBoard() {
   // The pilot shown in the hero: the newest move into a player corporation.
   const pick = moves.find((m) => !m.corp_is_npc) ?? moves[0] ?? null;
   const facts = pick
-    ? (get<Omit<BoardMover, "hopper">>(
+    ? (get<Omit<BoardMover, "hopper" | "age">>(
         `select c.security_status, c.birthday, c.last_killmail_at,
                 (select count(*) from killmail_participants where character_id = c.id and is_victim = 0) kills,
                 (select count(*) from killmail_participants where character_id = c.id and is_victim = 1) losses,
@@ -230,10 +232,12 @@ export async function getBoard() {
         pick.character_id,
       ) ?? null)
     : null;
+  const now = Math.floor(Date.now() / 1000);
   const mover: BoardMover | null =
     pick && facts
       ? {
           ...facts,
+          age: facts.birthday ? Math.max(0, now - facts.birthday) : null,
           hopper: corpHopper(
             all<{ corp: number; start: number; end: number | null; npc: number }>(
               `select h.corporation_id corp, h.start_date start, h.end_date "end", coalesce(co.is_npc, 0) npc
@@ -241,7 +245,7 @@ export async function getBoard() {
                where h.character_id = ? and h.is_deleted = 0`,
               pick.character_id,
             ).map((r) => ({ corporationId: r.corp, start: r.start, end: r.end, npc: Boolean(r.npc) })),
-            Math.floor(Date.now() / 1000),
+            now,
           ),
         }
       : null;

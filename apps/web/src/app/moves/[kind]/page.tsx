@@ -21,7 +21,7 @@ import {
   refreshIncomplete,
 } from "@/lib/data/moves";
 import { fmtNum } from "@/lib/format";
-import { MOVE_COPY, VETERAN_YEARS } from "@/lib/move-kinds";
+import { MOVE_COPY, VETERAN_YEARS, YOUNG_DAYS } from "@/lib/move-kinds";
 import { pageMetadata } from "@/lib/seo";
 import { BATTLESHIPS, CAPSULES, type ShipPool, STARTER_SHIPS, TITANS } from "@/lib/ships";
 import { cn } from "@/lib/utils";
@@ -99,16 +99,17 @@ async function MovesView({
   // The proxy already answered unknown lists with a 404; this only guards direct renders.
   if (!isMoveKind(kind)) notFound();
   const q = moveQuery(kind, await searchParams);
-  const { days, playerOnly } = q;
+  const { days, playerOnly, hideYoung } = q;
   const [summary, first] = await Promise.all([getMoveSummary(q), getMovePage(q, null)]);
   // Job inserts and "today" on the board must stay out of the static shell.
   await io();
   const now = Math.floor(Date.now() / 1000);
   refreshIncomplete(first, summary.hotspots);
 
-  // Player corporations only is the default; ?npc=1 adds NPC-to-NPC shuffles.
-  const href = (k: MoveKind, d: MoveWindow, p = playerOnly) =>
-    `/moves/${k}?days=${d}${!p && k === "corporations" ? "&npc=1" : ""}`;
+  // Player corporations only is the default; ?npc=1 adds NPC-to-NPC shuffles. Characters of every
+  // age are the default; ?young=0 hides the new ones.
+  const href = (k: MoveKind, d: MoveWindow, p = playerOnly, y = hideYoung) =>
+    `/moves/${k}?days=${d}${k === "corporations" ? `${p ? "" : "&npc=1"}${y ? "&young=0" : ""}` : ""}`;
 
   return (
     <div className="flex flex-col gap-board">
@@ -131,6 +132,7 @@ async function MovesView({
             <span className="text-lg text-muted-foreground">
               in the last {WINDOW_LABEL[days]}
               {kind === "corporations" && playerOnly && <> · involving a player corporation</>}
+              {kind === "corporations" && hideYoung && <> · characters over {YOUNG_DAYS} days old</>}
               {kind === "biomassed" && summary.veterans ? (
                 <>
                   {" "}
@@ -195,6 +197,19 @@ async function MovesView({
               Player corporations only
             </Link>
           )}
+          {kind === "corporations" && (
+            <Link
+              href={href(kind, days, playerOnly, !hideYoung)}
+              aria-pressed={hideYoung}
+              title={`Hide characters younger than ${YOUNG_DAYS} days`}
+              className={cn(
+                "rounded-md px-2.5 py-1",
+                hideYoung ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Hide new characters
+            </Link>
+          )}
         </div>
       </div>
 
@@ -204,7 +219,7 @@ async function MovesView({
 
       <div className="rise" style={i(3)}>
         <MoveBoard
-          key={`${kind}:${days}:${playerOnly}`}
+          key={`${kind}:${days}:${playerOnly}:${hideYoung}`}
           initial={first}
           query={q}
           total={summary.total}

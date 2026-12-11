@@ -26,7 +26,8 @@ import {
   type ToplistRow,
 } from "@/lib/data/dashboard";
 import { getEveEvent } from "@/lib/data/eve-event";
-import { fmtDate, fmtNum } from "@/lib/format";
+import { fmtDate, fmtDuration, fmtNum } from "@/lib/format";
+import { YOUNG_SECONDS } from "@/lib/move-kinds";
 import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
 import { SUPERCARRIERS, TITANS } from "@/lib/ships";
 
@@ -145,8 +146,12 @@ const HOPPER_BADGE: Record<HopperLevel, string> = {
   serial: "bg-red-500/15 text-red-700 dark:text-red-300",
 };
 
+/** The dossier's "Young character" badge, same tone. */
+const YOUNG_BADGE = "bg-amber-500/15 text-amber-800 dark:text-amber-300";
+
 function LatestMover({ m, d }: { m: BoardMove; d: BoardMover | null }) {
   const hopper = d?.hopper ?? null;
+  const young = d?.age != null && d.age < YOUNG_SECONDS;
   return (
     <>
       <Link
@@ -179,6 +184,11 @@ function LatestMover({ m, d }: { m: BoardMove; d: BoardMover | null }) {
               {HOPPER_LABEL[hopper.level]}
             </Badge>
           )}
+          {young && d?.age != null && (
+            <Badge variant="outline" title={`Created ${fmtDuration(d.age)} ago.`} className={YOUNG_BADGE}>
+              Young character
+            </Badge>
+          )}
         </div>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
           {m.prev_corporation_id && (
@@ -208,7 +218,14 @@ function LatestMover({ m, d }: { m: BoardMove; d: BoardMover | null }) {
             <MoverFact label="Security status">
               <SecStatus value={d.security_status} />
             </MoverFact>
-            <MoverFact label="Born">{d.birthday ? fmtDate(d.birthday) : "–"}</MoverFact>
+            <MoverFact label="Born">
+              {d.birthday ? fmtDate(d.birthday) : "–"}
+              {d.age != null && (
+                <span className="ml-1.5 text-sm font-normal text-muted-foreground">
+                  ({fmtDuration(d.age)})
+                </span>
+              )}
+            </MoverFact>
             <MoverFact label="Kills / losses">
               <span className="text-emerald-700 dark:text-emerald-400">{fmtNum(d.kills)}</span>
               {" / "}
