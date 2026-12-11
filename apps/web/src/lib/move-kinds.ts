@@ -11,6 +11,10 @@ export const isMoveKind = (v: string): v is MoveKind => (MOVE_KINDS as readonly 
 export const VETERAN_YEARS = 15;
 export const VETERAN_SECONDS = VETERAN_YEARS * 365.25 * 86_400;
 
+/** A character younger than this gets the "Young character" badge, and "Hide new characters" drops it. */
+export const YOUNG_DAYS = 90;
+export const YOUNG_SECONDS = YOUNG_DAYS * 86_400;
+
 /** Heading and lede per list: the page, its metadata and its social card use the same words. */
 export const MOVE_COPY: Record<MoveKind, { title: string; lede: string }> = {
   corporations: {

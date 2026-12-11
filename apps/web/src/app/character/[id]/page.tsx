@@ -58,6 +58,7 @@ import {
 } from "@/lib/data/timeline";
 import { type CharacterWars, getCharacterWars } from "@/lib/data/wars";
 import { fmtDate, fmtDateTime, fmtDuration, fmtIsk, fmtNum, fmtRelative } from "@/lib/format";
+import { YOUNG_SECONDS } from "@/lib/move-kinds";
 import { plausibleId, resolveIdParam } from "@/lib/route-id";
 import { pageMetadata, SITE_DESCRIPTION } from "@/lib/seo";
 
@@ -207,7 +208,7 @@ function riskFlags({ info, history }: CharacterPage, wars: CharacterWars, now: n
       hint: `Joined the current corporation ${fmtRelative(current.start_date, now)}.`,
       tone: "warn",
     });
-  if (info.birthday && now - info.birthday < 90 * DAY)
+  if (info.birthday && now - info.birthday < YOUNG_SECONDS)
     flags.push({
       label: "Young character",
       hint: `Created ${fmtRelative(info.birthday, now)}.`,

@@ -404,6 +404,7 @@ export function MoveBoard({
     try {
       const sp = new URLSearchParams({ days: String(query.days), cursor: data.next });
       if (!query.playerOnly) sp.set("npc", "1");
+      if (query.hideYoung) sp.set("young", "0");
       const res = await fetch(`/api/moves/${query.kind}?${sp}`);
       if (!res.ok) throw new Error(String(res.status));
       const page = (await res.json()) as MovePage;

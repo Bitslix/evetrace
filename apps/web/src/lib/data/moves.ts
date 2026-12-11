@@ -8,6 +8,7 @@ import {
   type MoveKind,
   type MoveWindow,
   VETERAN_SECONDS,
+  YOUNG_SECONDS,
 } from "../move-kinds";
 import { all, get, type Kind, requestRefresh } from "./db";
 
@@ -99,11 +100,13 @@ export interface MoveSummary {
   veterans?: number;
 }
 
-/** Filters a list is read with; `playerOnly` only applies to corporation changes. */
+/** Filters a list is read with; `playerOnly` and `hideYoung` only apply to corporation changes. */
 export interface MoveQuery {
   kind: MoveKind;
   days: MoveWindow;
   playerOnly: boolean;
+  /** "Hide new characters": drop pilots younger than YOUNG_DAYS (an unknown birthday stays). */
+  hideYoung: boolean;
 }
 
 /** Previous stint of the same character (the corporation a pilot came from). */
@@ -118,6 +121,10 @@ const PREV_STINT = `left join char_corp_history p on p.record_id = (
  */
 const PLAYER_SIDE = `(h.corporation_id > ${NPC_CORP_MAX_ID} or p.corporation_id > ${NPC_CORP_MAX_ID})`;
 
+/** The pilot is no "Young character" (needs `ch` joined on the character). */
+const ESTABLISHED = `(ch.birthday is null or ch.birthday <= unixepoch() - ${YOUNG_SECONDS})`;
+const CHARACTER = "left join characters ch on ch.id = h.character_id";
+
 /** ESI logs leaving an alliance as its own record; a corp's first record without one is its founding. */
 export const REAL_ALLIANCE_MOVE = `(h.alliance_id is not null or exists (
          select 1 from corp_alliance_history x
@@ -131,12 +138,13 @@ const BIOMASS_CORP = `coalesce(cast(e.old_value as integer), (
          order by record_id desc limit 1))`;
 
 /** Corporation changes in the window; shared with the home board so tile and list agree. */
-export function countCorpMoves(days: number, playerOnly: boolean): number {
+export function countCorpMoves(days: number, playerOnly: boolean, hideYoung = false): number {
   return (
     get<{ n: number }>(
-      `select count(*) n from char_corp_history h ${playerOnly ? PREV_STINT : ""}
+      `select count(*) n from char_corp_history h ${playerOnly ? PREV_STINT : ""} ${hideYoung ? CHARACTER : ""}
        where h.is_deleted = 0 and h.start_date > unixepoch() - ? and h.start_date <= unixepoch()
-         ${playerOnly ? `and ${PLAYER_SIDE}` : ""}`,
+         ${playerOnly ? `and ${PLAYER_SIDE}` : ""}
+         ${hideYoung ? `and ${ESTABLISHED}` : ""}`,
       days * 86_400,
     )?.n ?? 0
   );
@@ -155,7 +163,7 @@ export function countAllianceMoves(days: number): number {
 }
 
 /** Exact count and hotspots for a whole window. */
-export async function getMoveSummary({ kind, days, playerOnly }: MoveQuery): Promise<MoveSummary> {
+export async function getMoveSummary({ kind, days, playerOnly, hideYoung }: MoveQuery): Promise<MoveSummary> {
   "use cache";
   cacheLife("minutes");
   cacheTag("moves");
@@ -163,13 +171,14 @@ export async function getMoveSummary({ kind, days, playerOnly }: MoveQuery): Pro
 
   if (kind === "corporations") {
     return {
-      total: countCorpMoves(days, playerOnly),
+      total: countCorpMoves(days, playerOnly, hideYoung),
       // Academies and starter corps would top this every time, so destinations are player corps only.
       hotspots: all<Hotspot>(
         `select 'corporation' kind, co.id, co.name, co.ticker, count(*) n
          from char_corp_history h join corporations co on co.id = h.corporation_id
+         ${hideYoung ? CHARACTER : ""}
          where h.is_deleted = 0 and h.start_date > unixepoch() - ? and h.start_date <= unixepoch()
-           and co.is_npc = 0
+           and co.is_npc = 0 ${hideYoung ? `and ${ESTABLISHED}` : ""}
          group by co.id order by n desc, co.name limit ${HOTSPOT_LIMIT}`,
         span,
       ),
@@ -247,7 +256,7 @@ function page<R>(rows: R[], key: (r: R) => number[]): { rows: R[]; next: string 
  * someone scrolls never shift or repeat what they already have.
  */
 export async function getMovePage(
-  { kind, days, playerOnly }: MoveQuery,
+  { kind, days, playerOnly, hideYoung }: MoveQuery,
   cursor: string | null,
 ): Promise<MovePage> {
   "use cache";
@@ -269,6 +278,7 @@ export async function getMovePage(
        left join corporations pc on pc.id = p.corporation_id
        where h.is_deleted = 0 and h.start_date > unixepoch() - ? and h.start_date <= unixepoch()
          ${playerOnly ? `and ${PLAYER_SIDE}` : ""}
+         ${hideYoung ? `and ${ESTABLISHED}` : ""}
          ${at ? "and (h.start_date, h.record_id) < (?, ?)" : ""}
        order by h.start_date desc, h.record_id desc limit ${take}`,
       span,
@@ -374,10 +384,14 @@ export function refreshIncomplete(list: MoveRows, hotspots: Hotspot[] = []): voi
   for (const [kind, id] of out.values()) requestRefresh(kind, id);
 }
 
-/** Parse ?days=&npc= into a query, with each list's own default window. */
+/** Parse ?days=&npc=&young= into a query, with each list's own default window. */
 export function moveQuery(
   kind: MoveKind,
-  params: { days?: string | string[] | null; npc?: string | string[] | null },
+  params: {
+    days?: string | string[] | null;
+    npc?: string | string[] | null;
+    young?: string | string[] | null;
+  },
 ): MoveQuery {
   const asked = Number(params.days);
   const days = (MOVE_WINDOWS as readonly number[]).includes(asked)
@@ -385,5 +399,10 @@ export function moveQuery(
     : kind === "corporations"
       ? 1
       : 7;
-  return { kind, days, playerOnly: params.npc !== "1" };
+  return {
+    kind,
+    days,
+    playerOnly: params.npc !== "1",
+    hideYoung: kind === "corporations" && params.young === "0",
+  };
 }
