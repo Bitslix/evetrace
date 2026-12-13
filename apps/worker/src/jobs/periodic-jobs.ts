@@ -3,6 +3,7 @@ import { ensureEntities } from "../lib/entities";
 import { esiReady } from "../lib/gate";
 import { kvGet, kvSet } from "../lib/kv";
 import { utcDay } from "../lib/util";
+import { storeCharacter } from "../services/characters";
 import { defineJob } from "./types";
 
 /**
@@ -224,6 +225,9 @@ export const discoverNewCharacters = defineJob({
     if (!res.ok) return;
     const range = Array.from({ length: next - maxId }, (_, i) => maxId + 1 + i);
     const created = ensureEntities(ctx.db, "character", range);
+    // The probe already holds the details of the newest character: keep them (one call fewer),
+    // and the ETag the client stored with them then matches what is in the row.
+    storeCharacter(ctx, next, res.data);
     kvSet(ctx.db, "discover:max-char-id", { maxId: next });
     ctx.log(`[discover-new-characters] +${created.length}, max id now ${next}`);
   },

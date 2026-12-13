@@ -1,5 +1,5 @@
 import { deriveEndDates } from "@evetrace/analysis";
-import type { EsiAffiliation } from "@evetrace/esi";
+import type { EsiAffiliation, EsiCharacter } from "@evetrace/esi";
 import { DOOMHEIM_CORP_ID } from "@evetrace/shared";
 import type { JobContext } from "../context";
 import { logChange, recordChanges } from "../lib/changes";
@@ -12,6 +12,7 @@ interface CharRow {
   corporation_id: number | null;
   alliance_id: number | null;
   faction_id: number | null;
+  birthday: number | null;
   security_status: number | null;
   title: string | null;
   is_biomassed: number;
@@ -71,7 +72,10 @@ function setBiomassed(ctx: JobContext, id: number, row: CharRow | undefined) {
 export async function refreshCharacter(ctx: JobContext, id: number): Promise<void> {
   ensureEntities(ctx.db, "character", [id]);
   const before = getChar(ctx, id);
-  const res = await ctx.esi.character(id);
+  let res = await ctx.esi.character(id);
+  // A 304 means "as you have it", which is only true when the details were stored. An ETag kept
+  // without its data would otherwise leave the character empty for good: ask once more without it.
+  if (!res.ok && res.notModified && before?.birthday == null) res = await ctx.esi.character(id, false);
   const t = nowSec();
 
   if (!res.ok) {
@@ -89,10 +93,23 @@ export async function refreshCharacter(ctx: JobContext, id: number): Promise<voi
     }
     throw new Error(`ESI character ${id}: ${res.status} ${res.error ?? ""}`);
   }
+  storeCharacter(ctx, id, res.data, before);
+}
 
-  const c = res.data;
+/**
+ * Write one GET /characters/{id} answer. Whoever fetched it stores it: the ESI client keeps the
+ * ETag of every answer, so dropping the data would make the next fetch a 304 for nothing stored.
+ * The character row must exist (ensureEntities).
+ */
+export function storeCharacter(
+  ctx: JobContext,
+  id: number,
+  c: EsiCharacter,
+  before: CharRow | undefined = getChar(ctx, id),
+): void {
+  const t = nowSec();
   // First ESI fetch: the name may already be known from /universe/names, but nothing "changed".
-  const initial = !before?.last_esi_update;
+  const initial = !before?.last_esi_update || before.birthday == null;
   const sec = c.security_status === undefined ? null : Math.round(c.security_status * 1000) / 1000;
   recordChanges(
     ctx.db,
