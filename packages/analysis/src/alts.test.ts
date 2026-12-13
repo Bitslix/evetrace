@@ -7,6 +7,7 @@ import {
   altLevel,
   altListed,
   careerOverlap,
+  codedName,
   corpSizeThen,
   crowdPlayers,
   evidenceKinds,
@@ -581,6 +582,75 @@ describe("separate careers", () => {
     expect(apart.signals.map((x) => x.key)).toContain("apart");
     expect(apart.score).toBeLessThan(follower.score);
     expect(follower.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+});
+
+describe("a set named with one stem and another code", () => {
+  const sim = (a: string, b: string) => nameSimilarity(a, b);
+
+  it("reads a stem with another code in capitals as a weak hint", () => {
+    expect(sim("DarkerDY", "DarkerXD")).toMatchObject({ kind: "code", value: 0.5 });
+    expect(sim("DarkerDY", "Darker LZ")).toMatchObject({ kind: "code", value: 0.5 });
+    expect(sim("Miner-B7", "MinerX2")).toMatchObject({ kind: "code", value: 0.5 });
+    // One letter apart is the stronger reading.
+    expect(sim("DarkerLZ", "DarkerZZ").kind).toBe("typo");
+  });
+
+  it("leaves names in capitals, short stems, other lengths and plain words alone", () => {
+    expect(codedName("DARKERIHON")).toBeNull();
+    expect(codedName("Darkerknight")).toBeNull();
+    expect(codedName("BobXD")).toBeNull();
+    expect(sim("DarkerDY", "DarkerXYZ").kind).not.toBe("code");
+    expect(sim("DarkerDY", "Darkerknight").reason).toBeNull();
+    expect(sim("ShadowXD", "DarkerXD").reason).toBeNull();
+    // Two numbers are the numbered series' to judge: "Raven74" / "Raven12" are random numbers.
+    expect(sim("Raven740", "Raven120").kind).not.toBe("code");
+  });
+
+  it("is not listed on the name alone, but is once the corp history backs it", () => {
+    const alone = scoreAlt({ ...base, nameA: "DarkerDY", nameB: "DarkerXD" });
+    expect(altListed(alone)).toBe(false);
+    const r = scoreAlt({
+      ...base,
+      nameA: "DarkerDY",
+      nameB: "DarkerXD",
+      sameCorp: true,
+      career: { bothDays: 900, togetherDays: 850, sharedCorps: 4 },
+      sharedCorps: [
+        { corpId: 98771014, corpName: "Qiyue", members: 3, peers: 5, overlapDays: 29, role: "creator" },
+      ],
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.label).toBe("Name and corp history match");
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+});
+
+describe("a holding corp is not a career apart", () => {
+  const Y = 365 * 86_400;
+  const now = 3 * Y;
+  const main = [
+    { corporationId: 98000001, start: 0, end: 0.2 * Y },
+    { corporationId: 98000002, start: 0.2 * Y, end: null },
+  ];
+
+  it("does not count the CEO parked in its own small corp as apart", () => {
+    const parked = { corporationId: 98000001, start: 0, end: null };
+    const plain = careerOverlap(main, [parked], now);
+    expect(plain.togetherDays / plain.bothDays).toBeLessThan(0.1);
+    const held = careerOverlap(main, [{ ...parked, holding: true }], now);
+    expect(Math.round(held.bothDays)).toBe(Math.round(held.togetherDays));
+  });
+
+  it("counts a holding corp the other never joined: a friend who stopped playing parks too", () => {
+    const own = careerOverlap(main, [{ corporationId: 98000009, start: 0, end: null, holding: true }], now);
+    expect(own.togetherDays).toBe(0);
+    expect(own.bothDays).toBeGreaterThan(2 * 365);
+  });
+
+  it("still counts the time both spent in it together", () => {
+    const both = [{ corporationId: 98000001, start: 0, end: null, holding: true }];
+    const c = careerOverlap([{ corporationId: 98000001, start: 0, end: null }], both, now);
+    expect(Math.round(c.togetherDays)).toBe(3 * 365);
   });
 });
 

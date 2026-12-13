@@ -41,7 +41,16 @@ export interface CareerStint {
   corporationId: number;
   start: number;
   end: number | null;
+  /**
+   * A corp of at most {@link HOLDING_CORP_MAX} members this character runs: where a player parks a
+   * character, not a career of its own. Time there next to the other one elsewhere is no time apart,
+   * once the other was a member of it too.
+   */
+  holding?: boolean;
 }
+
+/** A corp this small that one runs is a holding corp; see {@link CareerStint.holding}. */
+export const HOLDING_CORP_MAX = 5;
 
 /** Time both were in player corps, and the part of it they spent in the same corp (days). */
 export interface Career {
@@ -247,13 +256,21 @@ const NPC_MAX = 1_999_999;
 
 /**
  * Days both characters were in player corps at the same time, and days of that in the same corp.
- * Alts follow their main most of the way; friends meet for a while and go separate ways.
+ * Alts follow their main most of the way; friends meet for a while and go separate ways. A
+ * character parked in its own holding corp while the other flies elsewhere is not counted apart
+ * where the other was a member of that corp too: that is how one player keeps a CEO in the corp
+ * their characters pass through. A holding corp the other never joined still counts: a friend who
+ * stopped playing parks in one just the same.
  */
 export function careerOverlap(a: CareerStint[], b: CareerStint[], now: number): Career {
   const player = (xs: CareerStint[]) =>
     xs.filter((x) => x.corporationId > NPC_MAX).map((x) => ({ ...x, end: x.end ?? now }));
   const pa = player(a);
   const pb = player(b);
+  const inA = new Set(pa.map((x) => x.corporationId));
+  const inB = new Set(pb.map((y) => y.corporationId));
+  /** A holding corp of one that the other was a member of too. */
+  const parked = (x: CareerStint, other: Set<number>) => Boolean(x.holding) && other.has(x.corporationId);
   let both = 0;
   let together = 0;
   const shared = new Map<number, number>();
@@ -261,6 +278,7 @@ export function careerOverlap(a: CareerStint[], b: CareerStint[], now: number): 
     for (const y of pb) {
       const o = Math.min(x.end, y.end) - Math.max(x.start, y.start);
       if (o <= 0) continue;
+      if (x.corporationId !== y.corporationId && (parked(x, inB) || parked(y, inA))) continue;
       both += o;
       if (x.corporationId === y.corporationId) {
         together += o;
@@ -418,7 +436,8 @@ export type NameMatch =
   | "short"
   | "single"
   | "part"
-  | "scheme";
+  | "scheme"
+  | "code";
 
 /**
  * Capital I and small l look the same in the game's font, so "SixShooter IllIlIllIl" and
@@ -475,6 +494,24 @@ export function sameScheme(pa: readonly string[], pb: readonly string[]): boolea
     if (x !== y && (x.length !== y.length || levenshtein(x, y) !== 1)) return false;
   }
   return true;
+}
+
+/** A coded name's stem needs this many letters: shorter ones collide by chance. */
+const CODE_STEM_MIN = 5;
+
+/**
+ * A name ending in a short code in capitals or digits after a lower-case stem ("DarkerDY",
+ * "Darker XD", "Miner-B7"): a player rolling a set keeps the stem and varies the code. Null for any
+ * other name, and for names in capitals throughout, where no stem can be told from its code.
+ */
+export function codedName(name: string): { stem: string; code: string } | null {
+  const m = name
+    .normalize("NFKC")
+    .trim()
+    .match(/^(.*\p{Ll})[\s._-]?([\p{Lu}\d]{2,3})$/u);
+  if (!m) return null;
+  const stem = nameParts(m[1] as string).join("");
+  return stem.length >= CODE_STEM_MIN ? { stem, code: m[2] as string } : null;
 }
 
 export interface NameSimilarity {
@@ -554,6 +591,22 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
 
   // One naming scheme with another code or series letter: a weak hint for the corp history to back.
   if (!numbered && sameScheme(pa, pb)) add(0.5, "scheme", `the same naming scheme (“${a}” / “${b}”)`);
+
+  // The same stem with another short code: "DarkerDY" / "DarkerXD" / "DarkerLZ". Plenty of players
+  // write a word and two capitals, so it is a hint for the corp history to back. Two numbers are
+  // left to the numbered series, which knows how far apart they are.
+  const codeA = codedName(a);
+  const codeB = codedName(b);
+  if (
+    !numbered &&
+    codeA &&
+    codeB &&
+    codeA.stem === codeB.stem &&
+    codeA.code.length === codeB.code.length &&
+    codeA.code.toLowerCase() !== codeB.code.toLowerCase() &&
+    !(/^\d+$/.test(codeA.code) && /^\d+$/.test(codeB.code))
+  )
+    add(0.5, "code", `the same name with another code (“${a}” / “${b}”)`);
 
   // Alt suffix: the same name with "Alt", "Cyno", "Jr" … or a number word added.
   const core = (p: string[]) => p.filter((t) => !ALT_WORDS.has(t) && !/^\d+$/.test(t) && !ROMAN[t]).join(" ");
@@ -690,6 +743,7 @@ const NAME_KIND: Record<NameMatch, string> = {
   short: "Short names one letter or number apart",
   part: "A shared name part",
   scheme: "The same naming scheme",
+  code: "The same name with another code",
 };
 
 export function scoreAlt(f: AltFeatures): AltScore {
@@ -933,7 +987,7 @@ export function scoreAlt(f: AltFeatures): AltScore {
   // explanations; together they describe one player rolling and moving a set of characters, which
   // friends do not. The strongest part counts, a second one adds 10.
   // A name that is only alike (written differently, parts swapped, a single name inside a full one,
-  // short names one letter apart, one naming scheme)
+  // short names one letter apart, one naming scheme, another code)
   // needs the corp history to back it up: shared corps or moves, not the creation date alone.
   const strongName = n.value >= 0.9;
   const alikeName =
@@ -941,7 +995,8 @@ export function scoreAlt(f: AltFeatures): AltScore {
     n.kind === "swapped" ||
     n.kind === "single" ||
     n.kind === "short" ||
-    n.kind === "scheme";
+    n.kind === "scheme" ||
+    n.kind === "code";
   if (n.kind && (strongName || alikeName)) {
     const moves = f.syncEvents.filter((e) => e.joinTight || e.leaveTight).length;
     const together = Boolean(f.sameCorp) || (f.career?.togetherDays ?? 0) >= 1;
