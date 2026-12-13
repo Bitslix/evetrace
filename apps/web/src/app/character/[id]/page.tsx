@@ -96,6 +96,20 @@ function killmailFetch(id: number, stats: RefreshStatus): RefreshStatus | null {
   return waiting.find((s) => s.state === "running") ?? waiting[0] ?? null;
 }
 
+/**
+ * The role badge waits for what can still change it: zKillboard's killmails (most losses of a
+ * pilot new to us), its lifetime kill count and the fits of older losses (fetched with the skill
+ * estimate). The page polls while those jobs run, so the badge appears once they are in, instead
+ * of switching from one role to another. A source whose job gave up counts as in.
+ */
+function roleSettled(id: number, role: PilotRoleView, skills: SkillEstimateView, pvp: PvpView): boolean {
+  const pull = getJobStatus("killmail-backfill", `killmail-backfill:character:${id}`);
+  const killmails = skills.killmailsChecked || pull.state === "failed";
+  const stats = pvp.fetchedAt !== null || pvp.status.state === "failed";
+  const fits = role.missingFits === 0 || !skills.hasSkillData || skills.status.state === "failed";
+  return killmails && stats && fits;
+}
+
 export async function generateMetadata({ params }: PageProps<"/character/[id]">): Promise<Metadata> {
   const { id } = await params;
   if (!/^\d+$/.test(id)) return { title: "Character" };
@@ -173,7 +187,8 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
     getSkillEstimate(id),
     getPvpView(id),
   ]);
-  const role = getPilotRole(id, data.info.name, pvp.stats);
+  const verdict = getPilotRole(id, data.info.name, pvp.stats);
+  const role = verdict && roleSettled(id, verdict, skills, pvp) ? verdict : null;
   return (
     <CharacterDetails
       data={data}
@@ -185,6 +200,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
       skills={skills}
       pvp={pvp}
       role={role}
+      roleHeld={verdict !== null && role === null}
     />
   );
 }
@@ -358,6 +374,7 @@ function CharacterDetails({
   skills,
   pvp,
   role,
+  roleHeld,
 }: {
   data: CharacterPage;
   timeline: TimelineData;
@@ -369,6 +386,8 @@ function CharacterDetails({
   skills: SkillEstimateView;
   pvp: PvpView;
   role: PilotRoleView | null;
+  /** A role is found but waits for data still coming in (see roleSettled). */
+  roleHeld: boolean;
 }) {
   const { info, history, changes, totals, secHistory } = data;
   const now = Math.floor(Date.now() / 1000);
@@ -412,6 +431,10 @@ function CharacterDetails({
       {/* A corp or alliance new to us gets its name within about a minute: poll until it is there
           (the killmail poll below already re-renders the page while it runs). */}
       {data.filling && !fetchHint?.pollMs && <AutoRefresh intervalMs={4000} maxTries={45} />}
+      {/* The skill line polls while fits are fetched, except for verified pilots: poll for the role. */}
+      {roleHeld && !data.filling && !fetchHint?.pollMs && skills.verified && (
+        <AutoRefresh intervalMs={5000} maxTries={60} />
+      )}
       <EntityHeader
         kind="character"
         id={info.id}

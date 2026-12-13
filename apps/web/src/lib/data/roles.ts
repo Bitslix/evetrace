@@ -21,6 +21,8 @@ export interface PilotRoleView {
   kills: number;
   /** The word of the name that points to the role too, or null. */
   nameWord: string | null;
+  /** Losses read whose fit is not stored yet (the skill estimate fetches them): the verdict may still change. */
+  missingFits: number;
 }
 
 interface Row {
@@ -105,6 +107,7 @@ export function getPilotRole(id: number, name: string | null, stats: PvpStats | 
   const byId = new Map(rows.map((r) => [r.id, r]));
   return {
     ...verdict,
+    missingFits: rows.filter((r) => r.is_victim && r.victim_fit === null).length,
     evidence: verdict.evidence.map((e) => ({
       killmailId: e.killmailId,
       time: e.time,
