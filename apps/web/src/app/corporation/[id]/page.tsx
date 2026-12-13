@@ -209,11 +209,14 @@ function CorporationDetails({
           <>
             <Stat label="Members">
               {fmtNum(members)}
-              {info.member_count_esi !== null && info.member_count_tracked !== info.member_count_esi && (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  ({fmtNum(info.member_count_tracked)} tracked)
-                </span>
-              )}
+              {/* NPC corps are never counted (millions of members), so "0 tracked" would mislead. */}
+              {!info.is_npc &&
+                info.member_count_esi !== null &&
+                info.member_count_tracked !== info.member_count_esi && (
+                  <span className="ml-1 text-xs text-muted-foreground">
+                    ({fmtNum(info.member_count_tracked)} tracked)
+                  </span>
+                )}
             </Stat>
             <Stat label="Δ 7d / 30d">
               <Delta value={info.delta_7d} /> / <Delta value={info.delta_30d} />
