@@ -7,6 +7,7 @@ import { DOOMHEIM_CORP_ID, lookupName, nameLookupKey } from "@evetrace/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobContext } from "./context";
 import { lookupNameJob } from "./jobs/lookup-name";
+import { discoverNewCharacters } from "./jobs/periodic-jobs";
 import { skillEstimate } from "./jobs/skill-estimate";
 import { JobDeferredError, type JobDefinition } from "./jobs/types";
 import { zkillStats, zkillStatsKey } from "./jobs/zkill-stats";
@@ -14,7 +15,7 @@ import { ensureEntities } from "./lib/entities";
 import { kvSet } from "./lib/kv";
 import { JobQueue } from "./queue";
 import { Runner } from "./runner";
-import { applyAffiliations, tierFor } from "./services/characters";
+import { applyAffiliations, refreshCharacter, tierFor } from "./services/characters";
 import { ingestKillmail } from "./services/killmails";
 import { resetSkillDataCache } from "./services/skill-estimate";
 
@@ -465,6 +466,83 @@ describe("zkill-stats", () => {
     answer({ error: "Invalid type or id" });
     await zkillStats.run({ id: 90000031 }, ctx);
     expect(stored(90000031).stats).toBeNull();
+  });
+});
+
+describe("character details", () => {
+  const details = {
+    name: "New Pilot",
+    birthday: "2026-12-11T15:38:00Z",
+    gender: "female",
+    race_id: 1,
+    bloodline_id: 1,
+    corporation_id: 1_000_169,
+    security_status: 0,
+  };
+  const ok = { ok: true as const, status: 200 as const, data: details };
+  const notModified = { ok: false as const, status: 304, notModified: true };
+
+  it("a 304 with nothing stored asks once more without the ETag", async () => {
+    ensureEntities(db, "character", [2_124_914_370]);
+    db.$client
+      .prepare(`update characters set name = 'New Pilot', last_esi_update = 1 where id = ?`)
+      .run(2_124_914_370);
+    const calls: boolean[] = [];
+    ctx.esi = {
+      character: async (_id: number, useEtag = true) => {
+        calls.push(useEtag);
+        return useEtag ? notModified : ok;
+      },
+    } as unknown as EsiClient;
+
+    await refreshCharacter(ctx, 2_124_914_370);
+
+    expect(calls).toEqual([true, false]);
+    expect(char(2_124_914_370).birthday).toBe(Date.parse(details.birthday) / 1000);
+    expect(char(2_124_914_370).security_status).toBe(0);
+    expect(changes(2_124_914_370)).toHaveLength(0);
+  });
+
+  it("a 304 for stored details only marks the check", async () => {
+    ensureEntities(db, "character", [2_124_914_371]);
+    db.$client
+      .prepare(`update characters set name = 'Old Pilot', birthday = 100, last_esi_update = 1 where id = ?`)
+      .run(2_124_914_371);
+    let calls = 0;
+    ctx.esi = {
+      character: async () => {
+        calls++;
+        return notModified;
+      },
+    } as unknown as EsiClient;
+
+    await refreshCharacter(ctx, 2_124_914_371);
+
+    expect(calls).toBe(1);
+    expect(char(2_124_914_371).birthday).toBe(100);
+    expect(char(2_124_914_371).last_esi_update).toBeGreaterThan(1);
+  });
+
+  it("discover-new-characters stores the details of the id it probed", async () => {
+    kvSet(db, "discover:max-char-id", { maxId: 2_124_914_000 });
+    let probed = 0;
+    ctx.esi = {
+      pauseRemainingMs: 0,
+      character: async (id: number) => {
+        probed = id;
+        return ok;
+      },
+    } as unknown as EsiClient;
+
+    await discoverNewCharacters.run({}, ctx);
+
+    expect(probed).toBeGreaterThan(2_124_914_000);
+    expect(char(probed).name).toBe("New Pilot");
+    expect(char(probed).birthday).toBe(Date.parse(details.birthday) / 1000);
+    expect(char(probed).corporation_id).toBe(1_000_169);
+    expect(char(probed).last_esi_update).not.toBeNull();
+    // The ids between stay empty for the character sweep.
+    expect(char(2_124_914_001).last_esi_update).toBeNull();
   });
 });
 

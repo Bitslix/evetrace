@@ -256,8 +256,9 @@ export class EsiClient {
     return this.request<EsiStatus>("GET", "/status/", undefined, false);
   }
 
-  character(id: number) {
-    return this.request<EsiCharacter>("GET", `/characters/${id}/`);
+  /** `useEtag = false` asks for the full answer even when an ETag is stored (no 304). */
+  character(id: number, useEtag = true) {
+    return this.request<EsiCharacter>("GET", `/characters/${id}/`, undefined, useEtag);
   }
 
   /** Needs an SSO access token of that character with scope esi-skills.read_skills.v1. */
