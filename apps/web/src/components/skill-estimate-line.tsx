@@ -151,7 +151,8 @@ export function SkillEstimateLine({ view, characterId }: { view: SkillEstimateVi
         <TooltipContent className="max-w-96">
           Neither the live feed nor zKillboard has a single kill or loss for this pilot, in their whole life.
           Skill points cannot be estimated without killmails. Mining, hauling, trading or industry leave no
-          killmails, nor does PvE as long as no ship is lost.
+          killmails, nor does PvE as long as no ship is lost. Neither does a scout or cyno alt who has never
+          been caught: once a loss shows a cloak, a cyno or a covert ops hull, the header says so.
         </TooltipContent>
       </Tooltip>
     ) : (

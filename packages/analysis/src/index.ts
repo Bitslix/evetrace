@@ -8,6 +8,7 @@ export * from "./hopper";
 export * from "./ownership";
 export * from "./pvp";
 export * from "./recruitment";
+export * from "./roles";
 export * from "./series";
 export * from "./skill-floor";
 export * from "./wars";
