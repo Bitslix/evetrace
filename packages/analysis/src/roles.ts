@@ -34,6 +34,8 @@ const HIGHSEC = 0.45;
 
 /** Most kills a scout, cyno or scanner alt may have; more and it is a pilot who also fights. */
 const ALT_MAX_KILLS = 5;
+/** Most kills of a pilot whose name says scout and whose losses show one. */
+const NAMED_SCOUT_MAX_KILLS = 25;
 /** Most kills for an explorer. */
 const EXPLORER_MAX_KILLS = 2;
 /** Share of non-capsule losses in scout ships or with a cloak. */
@@ -83,6 +85,8 @@ export interface RoleVerdict {
   matching: number;
   losses: number;
   kills: number;
+  /** The word of the pilot's name that points to the role too ("Cyno", "Scout2"), or null. */
+  nameWord: string | null;
 }
 
 export const ROLE_LABEL: Record<PilotRole, string> = {
@@ -110,6 +114,33 @@ export const ROLE_DESCRIPTION: Record<PilotRole, string> = {
   explorer: "Lost a ship with scan probes and a data or relic analyzer: runs exploration sites.",
 };
 
+/** The roles a name can point to. */
+export type NamedRole = "cyno" | "scout";
+
+/** For a verdict from the name alone: what such a pilot does. */
+export const NAMED_ROLE_DESCRIPTION: Record<NamedRole, string> = {
+  cyno: "A cyno alt lights cynosural fields so capitals can jump in.",
+  scout: "A scout watches gates and systems and reports who comes through.",
+};
+
+/**
+ * "Cyno" or "Scout" in a part of the name after the first ("Bob Cyno", "Jane Scout2"): pilots
+ * often name an alt for its job. The first part alone is a given name and says nothing.
+ */
+export function nameHint(name: string | null | undefined): { role: NamedRole; word: string } | null {
+  const words = (name ?? "").trim().split(/\s+/).slice(1);
+  for (const role of ["cyno", "scout"] as const) {
+    const word = words.find((w) => w.toLowerCase().includes(role));
+    if (word) return { role, word };
+  }
+  return null;
+}
+
+const NAMED: Record<NamedRole, readonly PilotRole[]> = {
+  cyno: ["cyno", "covert-cyno", "industrial-cyno"],
+  scout: ["scout", "ganker-scout"],
+};
+
 const has = (fit: FittedModule[] | null, group: number) => fit?.some((m) => m.groupId === group) ?? false;
 const find = (fit: FittedModule[] | null, groups: readonly number[]) =>
   fit?.find((m) => groups.includes(m.groupId)) ?? null;
@@ -135,14 +166,17 @@ function cynoKind(typeId: number): PilotRole {
 /**
  * The role a pilot's losses point to, or null. `lifetimeKills` is zKillboard's lifetime count when
  * known; our own table may hold fewer. The first rule that fits wins: cyno, ganker scout, bubble,
- * scout, explorer.
+ * scout, explorer. A name with "Cyno" or "Scout" in it (see nameHint) lowers the bar for that role,
+ * and alone makes a verdict for a pilot who hardly kills: a cyno alt who never died has no loss.
  */
 export function classifyRole(
   killmails: readonly RoleKillmail[],
   lifetimeKills?: number | null,
+  name?: string | null,
 ): RoleVerdict | null {
+  const hint = nameHint(name);
   const losses = killmails.filter((k) => k.isLoss && k.shipGroupId !== CAPSULE);
-  if (losses.length === 0) return null;
+  if (losses.length === 0 && !hint) return null;
   const ownKills = killmails.filter((k) => !k.isLoss);
   const kills = Math.max(lifetimeKills ?? 0, ownKills.length);
   const verdict = (
@@ -154,14 +188,19 @@ export function classifyRole(
     matching: hits.length,
     losses: losses.length,
     kills,
+    nameWord: hint && NAMED[hint.role].includes(role) ? hint.word : null,
   });
 
-  // Cyno: a generator on at least half the losses, or on any loss of a pilot who hardly kills.
+  // Cyno: a generator on at least half the losses, or on any loss of a pilot who hardly kills or
+  // whose name says cyno.
   const cynos = losses.flatMap((km) => {
     const module = find(km.fit, [CYNO]);
     return module ? [{ km, module }] : [];
   });
-  if (cynos.length > 0 && (cynos.length * 2 >= losses.length || kills <= ALT_MAX_KILLS)) {
+  if (
+    cynos.length > 0 &&
+    (cynos.length * 2 >= losses.length || kills <= ALT_MAX_KILLS || hint?.role === "cyno")
+  ) {
     // The kind seen most often; on a tie the one seen last (a Map keeps the newest-first order).
     const counts = new Map<PilotRole, number>();
     for (const c of [...cynos].sort((a, b) => b.km.time - a.km.time)) {
@@ -204,8 +243,10 @@ export function classifyRole(
   )
     return verdict("bubble", bubbles);
 
+  // Scout: most losses in scout ships; with "Scout" in the name any such loss, and a few more kills.
+  const namedScout = hint?.role === "scout";
   const explores = losses.some((km) => has(km.fit, ANALYZER));
-  if (kills <= ALT_MAX_KILLS && !explores) {
+  if (kills <= (namedScout ? NAMED_SCOUT_MAX_KILLS : ALT_MAX_KILLS) && !explores) {
     const scouts = losses.flatMap((km) => {
       const g = km.shipGroupId;
       if (g === COVERT_OPS || g === INTERCEPTOR || g === ZEPHYR)
@@ -213,7 +254,8 @@ export function classifyRole(
       const cloak = g !== null && !CLOAK_NOT_SCOUT.has(g) ? find(km.fit, [CLOAK]) : null;
       return cloak ? [{ km, module: cloak }] : [];
     });
-    if (scouts.length > 0 && scouts.length >= SCOUT_SHARE * losses.length) return verdict("scout", scouts);
+    if (scouts.length > 0 && (namedScout || scouts.length >= SCOUT_SHARE * losses.length))
+      return verdict("scout", scouts);
   }
 
   if (kills <= EXPLORER_MAX_KILLS) {
@@ -222,5 +264,8 @@ export function classifyRole(
     );
     if (sites.length > 0) return verdict("explorer", sites);
   }
+
+  // The name alone, for a pilot who hardly kills: no evidence killmail.
+  if (hint && kills <= ALT_MAX_KILLS) return verdict(hint.role, []);
   return null;
 }

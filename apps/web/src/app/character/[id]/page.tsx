@@ -6,6 +6,7 @@ import {
   HOPPER_LABEL,
   type HopperLevel,
   hopperHint,
+  NAMED_ROLE_DESCRIPTION,
   type PilotRole,
   PVP_LEVEL_LABEL,
   pvpProfile,
@@ -172,7 +173,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
     getSkillEstimate(id),
     getPvpView(id),
   ]);
-  const role = getPilotRole(id, pvp.stats);
+  const role = getPilotRole(id, data.info.name, pvp.stats);
   return (
     <CharacterDetails
       data={data}
@@ -270,44 +271,70 @@ const ROLE_TONE: Record<PilotRole, Flag["tone"]> = {
   explorer: "info",
 };
 
-/** What the pilot's losses say they fly for, linked to the newest killmail that shows it. */
+/**
+ * What the pilot's losses and name say they fly for, linked to the newest killmail that shows it.
+ * From the name alone ("Bob Cyno") there is no killmail to link.
+ */
 function RoleBadge({ role, now }: { role: PilotRoleView; now: number }) {
   const latest = role.evidence[0];
-  if (!latest) return null;
+  const named = role.nameWord && <>The name contains “{role.nameWord}”. </>;
+  const badge = (
+    <Badge variant="outline" className={toneClass[ROLE_TONE[role.role]]}>
+      {ROLE_LABEL[role.role]}
+      <span className="font-normal opacity-75">· {latest ? fmtRelative(latest.time, now) : "by name"}</span>
+    </Badge>
+  );
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <a
-          href={`https://zkillboard.com/kill/${latest.killmailId}/`}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-ui="role-badge"
-          data-role={role.role}
-        >
-          <Badge variant="outline" className={toneClass[ROLE_TONE[role.role]]}>
-            {ROLE_LABEL[role.role]}
-            <span className="font-normal opacity-75">· {fmtRelative(latest.time, now)}</span>
-          </Badge>
-        </a>
+        {latest ? (
+          <a
+            href={`https://zkillboard.com/kill/${latest.killmailId}/`}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-ui="role-badge"
+            data-role={role.role}
+          >
+            {badge}
+          </a>
+        ) : (
+          <span className="cursor-help" data-ui="role-badge" data-role={role.role}>
+            {badge}
+          </span>
+        )}
       </TooltipTrigger>
       <TooltipContent className="max-w-96">
-        <div className="space-y-1.5">
-          <div>{ROLE_DESCRIPTION[role.role]}</div>
-          <ul className="space-y-0.5 opacity-90">
-            {role.evidence.map((e) => (
-              <li key={e.killmailId}>
-                Lost {e.shipName ? `${/^[AEIOU]/.test(e.shipName) ? "an" : "a"} ${e.shipName}` : "a ship"}
-                {e.moduleName && ` with ${e.moduleName}`}
-                {e.systemName && ` in ${e.systemName}`} on {fmtDate(e.time)}
-              </li>
-            ))}
-          </ul>
-          <div className="opacity-75">
-            {fmtNum(role.matching)} of {fmtNum(role.losses)} losses on record fit the pattern;{" "}
-            {fmtNum(role.kills)} kill{role.kills === 1 ? "" : "s"} in total. An indication from killmails, not
-            proof. Click for the latest killmail.
+        {latest ? (
+          <div className="space-y-1.5">
+            <div>{ROLE_DESCRIPTION[role.role]}</div>
+            <ul className="space-y-0.5 opacity-90">
+              {role.evidence.map((e) => (
+                <li key={e.killmailId}>
+                  Lost {e.shipName ? `${/^[AEIOU]/.test(e.shipName) ? "an" : "a"} ${e.shipName}` : "a ship"}
+                  {e.moduleName && ` with ${e.moduleName}`}
+                  {e.systemName && ` in ${e.systemName}`} on {fmtDate(e.time)}
+                </li>
+              ))}
+            </ul>
+            <div className="opacity-75">
+              {named}
+              {fmtNum(role.matching)} of {fmtNum(role.losses)} losses on record fit the pattern;{" "}
+              {fmtNum(role.kills)} kill{role.kills === 1 ? "" : "s"} in total. An indication from killmails,
+              not proof. Click for the latest killmail.
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-1.5">
+            <div>
+              {named}
+              {NAMED_ROLE_DESCRIPTION[role.role === "scout" ? "scout" : "cyno"]}
+            </div>
+            <div className="opacity-75">
+              No loss on record shows it yet; {fmtNum(role.kills)} kill{role.kills === 1 ? "" : "s"} in total.
+              An indication from the name only, not proof.
+            </div>
+          </div>
+        )}
       </TooltipContent>
     </Tooltip>
   );
@@ -540,7 +567,11 @@ function CharacterDetails({
                 {fmtRelative(info.last_killmail_at, now)}
               </span>
             </Stat>
-            <SkillEstimateLine view={skills} characterId={info.id} />
+            <SkillEstimateLine
+              view={skills}
+              characterId={info.id}
+              roleLabel={role ? ROLE_LABEL[role.role] : null}
+            />
           </>
         }
       />

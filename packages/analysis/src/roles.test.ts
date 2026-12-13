@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyRole, type FittedModule, type RoleKillmail } from "./roles";
+import { classifyRole, type FittedModule, nameHint, type RoleKillmail } from "./roles";
 
 // Ship groups and types.
 const SHIPS = {
@@ -154,5 +154,56 @@ describe("classifyRole", () => {
   it("uses zKillboard's lifetime kills when they exceed our own", () => {
     expect(classifyRole([loss("buzzard", [])], 2)?.kills).toBe(2);
     expect(classifyRole([loss("buzzard", [])], null)?.kills).toBe(0);
+  });
+});
+
+describe("nameHint", () => {
+  it("reads cyno or scout from a part after the first", () => {
+    expect(nameHint("Bob Cyno")).toEqual({ role: "cyno", word: "Cyno" });
+    expect(nameHint("Jane van Scout2")).toEqual({ role: "scout", word: "Scout2" });
+    expect(nameHint("Mike CynoAlt")).toEqual({ role: "cyno", word: "CynoAlt" });
+  });
+
+  it("ignores the first part and names without the words", () => {
+    expect(nameHint("Cyno")).toBeNull();
+    expect(nameHint("Scout Master")).toBeNull();
+    expect(nameHint("Jane Doe")).toBeNull();
+    expect(nameHint(null)).toBeNull();
+  });
+});
+
+describe("classifyRole with a name", () => {
+  it("calls a pilot named cyno a cyno alt without any killmail", () => {
+    const v = classifyRole([], null, "Bob Cyno");
+    expect(v?.role).toBe("cyno");
+    expect(v?.evidence).toEqual([]);
+    expect(v?.nameWord).toBe("Cyno");
+  });
+
+  it("calls a pilot named scout a scout without any killmail, but not one who fights", () => {
+    expect(classifyRole([], 0, "Jane Scout")?.role).toBe("scout");
+    expect(classifyRole([], 40, "Jane Scout")).toBeNull();
+    expect(classifyRole([loss("rifter", [])], 3, "Jane Scout")?.evidence).toEqual([]);
+  });
+
+  it("takes a single cyno loss of a fighting pilot when the name says cyno", () => {
+    const fights = Array.from({ length: 4 }, () => loss("rifter", [M.point]));
+    expect(classifyRole([loss("arazu", [M.cyno]), ...fights], 300)).toBeNull();
+    const v = classifyRole([loss("arazu", [M.cyno]), ...fights], 300, "Bob Cyno");
+    expect(v?.role).toBe("cyno");
+    expect(v?.nameWord).toBe("Cyno");
+  });
+
+  it("takes any scout loss and a few more kills when the name says scout", () => {
+    const losses = [loss("buzzard", []), loss("rifter", []), loss("rifter", [])];
+    expect(classifyRole(losses, 12)).toBeNull();
+    expect(classifyRole(losses, 12, "Jane Scout")?.role).toBe("scout");
+    expect(classifyRole(losses, 30, "Jane Scout")).toBeNull();
+  });
+
+  it("lets the losses win over the name", () => {
+    const v = classifyRole([loss("arazu", [M.cyno])], 0, "Jane Scout");
+    expect(v?.role).toBe("cyno");
+    expect(v?.nameWord).toBeNull();
   });
 });

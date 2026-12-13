@@ -1,5 +1,5 @@
 import "server-only";
-import { classifyRole, type PilotRole, type PvpStats, type RoleKillmail } from "@evetrace/analysis";
+import { classifyRole, nameHint, type PilotRole, type PvpStats, type RoleKillmail } from "@evetrace/analysis";
 import { all } from "./db";
 
 /** Killmails read, newest first: enough for every pilot this is about, cheap for the rest. */
@@ -19,6 +19,8 @@ export interface PilotRoleView {
   matching: number;
   losses: number;
   kills: number;
+  /** The word of the name that points to the role too, or null. */
+  nameWord: string | null;
 }
 
 interface Row {
@@ -33,11 +35,11 @@ interface Row {
 }
 
 /**
- * What the pilot's losses say they do (cyno alt, scout, bubble alt, …), from our own killmails and
- * the fits stored on them. Fits missing on older losses come in with the skill estimate, which the
- * character page queues anyway.
+ * What the pilot's losses and name say they do (cyno alt, scout, bubble alt, …), from our own
+ * killmails and the fits stored on them. Fits missing on older losses come in with the skill
+ * estimate, which the character page queues anyway.
  */
-export function getPilotRole(id: number, stats: PvpStats | null): PilotRoleView | null {
+export function getPilotRole(id: number, name: string | null, stats: PvpStats | null): PilotRoleView | null {
   const rows = all<Row>(
     `select k.id, p.time, p.is_victim, p.ship_type_id, t.group_id ship_group_id, k.victim_fit,
        s.security, s.name system_name
@@ -51,7 +53,7 @@ export function getPilotRole(id: number, stats: PvpStats | null): PilotRoleView 
     id,
     LIMIT,
   );
-  if (!rows.some((r) => r.is_victim)) return null;
+  if (!rows.some((r) => r.is_victim) && !nameHint(name)) return null;
 
   const fits = new Map<number, number[]>();
   for (const r of rows)
@@ -88,7 +90,7 @@ export function getPilotRole(id: number, stats: PvpStats | null): PilotRoleView 
         : null,
     security: r.security,
   }));
-  const verdict = classifyRole(killmails, stats?.totals.shipsDestroyed ?? null);
+  const verdict = classifyRole(killmails, stats?.totals.shipsDestroyed ?? null, name);
   if (!verdict) return null;
 
   const shipIds = verdict.evidence.flatMap((e) => (e.shipTypeId ? [e.shipTypeId] : []));
