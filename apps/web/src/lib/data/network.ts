@@ -1,5 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
+import { hasUnnamed } from "../network-names";
 import { getCharacterAlts, sharedKills } from "./alts";
 import { all } from "./db";
 
@@ -144,9 +145,4 @@ export async function getCharacterNetwork(
   if (hasUnnamed(network)) cacheLife("seconds");
   else cacheLife("minutes");
   return network;
-}
-
-/** Someone in the graph or the lists is still a bare id. */
-export function hasUnnamed(n: Network): boolean {
-  return [...n.nodes, ...n.copilots, ...n.opponents].some((x) => !x.name);
 }

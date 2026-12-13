@@ -29,7 +29,9 @@ export async function refreshCorporation(ctx: JobContext, id: number): Promise<v
   const before = ctx.db.$client.prepare(`select * from corporations where id = ?`).get(id) as
     | CorpRow
     | undefined;
-  const res = await ctx.esi.corporation(id);
+  let res = await ctx.esi.corporation(id);
+  // A 304 for a corp with nothing stored (an ETag kept without its data) would leave it empty.
+  if (!res.ok && res.notModified && before?.ticker == null) res = await ctx.esi.corporation(id, false);
   const t = nowSec();
 
   if (!res.ok) {

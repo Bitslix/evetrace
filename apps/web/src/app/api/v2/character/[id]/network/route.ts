@@ -1,7 +1,8 @@
 import { getCharacterAlts } from "@/lib/data/alts";
 import { kv } from "@/lib/data/db";
-import { getCharacterNetwork, hasUnnamed } from "@/lib/data/network";
+import { getCharacterNetwork } from "@/lib/data/network";
 import { getJobStatus } from "@/lib/data/queue";
+import { hasUnnamed } from "@/lib/network-names";
 import { workerResponse } from "@/lib/worker-response";
 
 /**

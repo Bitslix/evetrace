@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { EntityLink } from "@/components/entity/entity-link";
+import type { NamePending } from "@/components/entity/pending-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -47,10 +48,13 @@ export function CorpHistoryTable({
   history,
   now,
   pending,
+  names,
 }: {
   history: HistoryStint[];
   now: number;
   pending: boolean;
+  /** For corps and alliances not named yet: what their tooltip says. */
+  names?: NamePending;
 }) {
   const [showAll, setShowAll] = useState(false);
   if (history.length === 0)
@@ -99,6 +103,7 @@ export function CorpHistoryTable({
                       id={h.corporation_id}
                       name={h.corp_name}
                       ticker={h.corp_ticker}
+                      pending={names}
                     />
                     {h.is_npc ? (
                       <Badge variant="secondary" className="text-[10px]">
@@ -124,6 +129,7 @@ export function CorpHistoryTable({
                             kind="corporation"
                             id={v.corporation_id}
                             name={v.corp_name}
+                            pending={names}
                             image={false}
                             className="text-muted-foreground"
                           />
@@ -140,7 +146,14 @@ export function CorpHistoryTable({
                   <div className="flex flex-col gap-1">
                     {h.alliances.length === 0 && <span className="text-muted-foreground">–</span>}
                     {h.alliances.slice(0, 3).map((a) => (
-                      <EntityLink key={a.id} kind="alliance" id={a.id} name={a.name} size={16} />
+                      <EntityLink
+                        key={a.id}
+                        kind="alliance"
+                        id={a.id}
+                        name={a.name}
+                        size={16}
+                        pending={names}
+                      />
                     ))}
                     {h.alliances.length > 3 && (
                       <span className="text-xs text-muted-foreground">+{h.alliances.length - 3} more</span>

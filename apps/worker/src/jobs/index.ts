@@ -13,6 +13,7 @@ import {
 } from "./entity-jobs";
 import esiStatus from "./esi-status";
 import { eveEvent } from "./eve-event";
+import { integritySweep } from "./integrity-sweep";
 import { killmailBackfill } from "./killmail-backfill";
 import killmailFeed from "./killmail-feed";
 import { lookupNameJob } from "./lookup-name";
@@ -51,6 +52,7 @@ export const jobs: JobDefinition<any>[] = [
   allianceSweep,
   syncAllianceList,
   discoverNewCharacters,
+  integritySweep,
   // derived data
   recalcAggregates,
   snapshotDaily,

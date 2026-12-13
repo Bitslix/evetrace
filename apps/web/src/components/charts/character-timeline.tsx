@@ -1,11 +1,13 @@
 "use client";
 
+import { LoaderCircleIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { CharacterTimeline as TimelineData, TimelineSegment } from "@/lib/data/timeline";
 import type { CharacterWarSpan } from "@/lib/data/wars";
 import { fmtDate, fmtDuration } from "@/lib/format";
 import { zkillMonthUrl } from "@/lib/zkill";
+import { namePendingTitle } from "../entity/pending-name";
 import { LegendItem, SERIES, Segmented } from "./chart-bits";
 
 const DAY = 86_400;
@@ -178,7 +180,8 @@ export function CharacterTimeline({
       const w = Math.max(1, x1 - x0 - 2); // 2px surface gap between neighbours
       const current = s.end === null;
       const fill = laneKey === "alliance" ? SERIES.third : s.npc ? "var(--muted-foreground)" : SERIES.in;
-      const label = s.ticker ? `${s.ticker}` : (s.name ?? "");
+      // Not named yet: the bare id, pulsing, until the page's poll brings the name.
+      const label = s.ticker ? `${s.ticker}` : (s.name ?? `#${s.id}`);
       const full = s.name ?? `#${s.id}`;
       const text = w > full.length * 7 + 14 ? full : w > label.length * 7 + 14 ? label : "";
       return (
@@ -203,8 +206,8 @@ export function CharacterTimeline({
               y={y + h / 2}
               dominantBaseline="middle"
               fontSize={12}
-              fill={s.npc ? "var(--muted-foreground)" : "var(--foreground)"}
-              className="pointer-events-none"
+              fill={s.npc || !s.name ? "var(--muted-foreground)" : "var(--foreground)"}
+              className={`pointer-events-none ${s.name ? "" : "animate-pulse"}`}
             >
               {text}
             </text>
@@ -551,6 +554,12 @@ function HoverCard({ hover, now, width }: { hover: Hover; now: number; width: nu
           {s.name ?? `#${s.id}`}{" "}
           {s.ticker && <span className="tabular-nums text-muted-foreground">[{s.ticker}]</span>}
         </div>
+        {!s.name && (
+          <div className="flex max-w-60 items-start gap-1 text-muted-foreground">
+            <LoaderCircleIcon className="mt-0.5 size-3 shrink-0 animate-spin text-primary" aria-hidden />
+            {namePendingTitle({ live: true })}
+          </div>
+        )}
         <div className="text-muted-foreground">
           {fmtDate(s.start)} → {s.end ? fmtDate(s.end) : "now"} · {fmtDuration((s.end ?? now) - s.start)}
           {s.npc ? " · NPC corp" : ""}

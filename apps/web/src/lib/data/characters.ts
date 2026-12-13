@@ -121,7 +121,7 @@ export async function getCharacterPage(id: number): Promise<CharacterPage | null
     Boolean(info.history_stale) ||
     (info.corporation_id != null && !info.corp_name) ||
     (info.alliance_id != null && !info.alli_name) ||
-    history.some((h) => !h.corp_name);
+    history.some((h) => !h.corp_name || h.alliances.some((a) => !a.name));
   // Not filled in yet: keep the cache short so the page picks up the worker's result quickly.
   if (filling) cacheLife("seconds");
   else cacheLife("minutes");

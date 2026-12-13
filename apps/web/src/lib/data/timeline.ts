@@ -124,8 +124,10 @@ export async function getCharacterTimeline(id: number, _killsAt = 0): Promise<Ch
     id,
   );
 
-  // The worker fills a freshly discovered character within seconds; don't keep the empty shell for minutes.
-  if (birthday === null || corps.length === 0) cacheLife("seconds");
+  // The worker fills a freshly discovered character within seconds, and new corps and alliances get
+  // their names within a minute: don't keep the empty shell or the bare ids for minutes.
+  const unnamed = corps.some((c) => !c.name) || alliances.some((a) => !a.name);
+  if (birthday === null || corps.length === 0 || unnamed) cacheLife("seconds");
   else cacheLife("minutes");
   return { birthday, corps, alliances, events, sec, kills };
 }

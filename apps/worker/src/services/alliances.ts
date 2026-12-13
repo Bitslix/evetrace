@@ -22,7 +22,9 @@ export async function refreshAlliance(ctx: JobContext, id: number): Promise<void
   const c = ctx.db.$client;
   const before = c.prepare(`select * from alliances where id = ?`).get(id) as AllianceRow | undefined;
   const t = nowSec();
-  const res = await ctx.esi.alliance(id);
+  let res = await ctx.esi.alliance(id);
+  // A 304 for an alliance with nothing stored (an ETag kept without its data) would leave it empty.
+  if (!res.ok && res.notModified && before?.ticker == null) res = await ctx.esi.alliance(id, false);
 
   if (res.ok) {
     const a = res.data;
