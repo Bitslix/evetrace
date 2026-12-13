@@ -7,6 +7,7 @@ import { DOOMHEIM_CORP_ID, lookupName, nameLookupKey } from "@evetrace/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobContext } from "./context";
 import { refreshCharacterJob } from "./jobs/character-jobs";
+import { nameNew } from "./jobs/killmail-backfill";
 import { lookupNameJob } from "./jobs/lookup-name";
 import { discoverNewCharacters } from "./jobs/periodic-jobs";
 import { skillEstimate } from "./jobs/skill-estimate";
@@ -574,6 +575,35 @@ describe("character details", () => {
     expect(corp(98_501_267)).toMatchObject({ name: "Total Information Awareness", ticker: "TIA4U" });
     expect(corp(98_501_267).last_esi_update).not.toBeNull();
     expect(corp(98_000_010).name).toBe("Corp 98000010");
+  });
+
+  it("a killmail pull names the pilots and corps it brought in, not older unnamed ones", async () => {
+    ensureEntities(db, "character", [90_000_100]);
+    db.$client.prepare(`update characters set created_at = 1 where id = 90000100`).run();
+    const since = Math.floor(Date.now() / 1000);
+    ensureEntities(db, "character", [2_113_663_190]);
+    ensureEntities(db, "corporation", [98_501_268]);
+    const asked: number[] = [];
+    ctx.esi = {
+      names: async (ids: number[]) => {
+        asked.push(...ids);
+        return {
+          ok: true,
+          status: 200,
+          data: ids.map((id) => ({
+            id,
+            name: `Name ${id}`,
+            category: id < 99_000_000 ? "corporation" : "character",
+          })),
+        };
+      },
+    } as unknown as EsiClient;
+
+    await nameNew(ctx, since);
+
+    expect(asked).toEqual([2_113_663_190, 98_501_268]);
+    expect(char(2_113_663_190).name).toBe("Name 2113663190");
+    expect(char(90_000_100).name).toBeNull();
   });
 
   it("discover-new-characters stores the details of the id it probed", async () => {
