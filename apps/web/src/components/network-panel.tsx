@@ -51,6 +51,9 @@ export function NetworkPanel({ data }: { data: Network }) {
   );
 }
 
+/** The tab asks again until every name is in (see LazyNetworkPanel). */
+const LIVE = { live: true };
+
 function PeopleList({
   rows,
   empty,
@@ -67,7 +70,7 @@ function PeopleList({
       {rows.map((r) => (
         <li key={r.id} className="flex items-center gap-3 text-sm">
           <div className="min-w-0 flex-1">
-            <EntityLink kind="character" id={r.id} name={r.name} size={20} />
+            <EntityLink kind="character" id={r.id} name={r.name} size={20} pending={LIVE} />
           </div>
           <span className="hidden max-w-40 truncate text-xs text-muted-foreground sm:block">
             {r.corpName}

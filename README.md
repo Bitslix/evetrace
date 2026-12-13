@@ -445,10 +445,11 @@ the same page still cause a single refresh.
 | `recruitment-sync`                         | 3 h                | Recruitment boards on the forums (last six months) → poster → corp / alliance                         |
 | `sde-import`                               | daily              | Static Data Export, only when a new build is out                                                      |
 | `db-maintenance`                           | daily              | `PRAGMA optimize`, WAL checkpoint                                                                     |
-| `discover-new-characters`                  | 15 s, production   | Probe for newly created character ids                                                                 |
+| `discover-new-characters`                  | 15 s, production   | Probe for newly created character ids; keeps the probed character's details                           |
+| `integrity-sweep`                          | 6 h                | Hands entities marked fetched but empty back to the sweeps; logs what they left for over 1 h          |
 | `refresh-character/-corporation/-alliance` | on demand          | Single refresh (page visit, seed)                                                                     |
 | `lookup-name`                              | on demand          | Exact name → id on ESI when the search finds nobody ("Look up in EVE"); stores a found pilot at once  |
-| `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API                                                |
+| `killmail-backfill`                        | on demand          | Recent killmails of one entity from the zKillboard API; names the pilots and corps it brings in       |
 | `zkill-stats`                              | on demand          | Lifetime PvP statistics of one character from the zKillboard API (PewPew tab)                         |
 | `skill-estimate`                           | on demand          | Skill point floor of one character from its killmails and zKillboard's ship list (needs `sde-import`) |
 | `eve-event`                                | 30 min             | In-game event running now, from EVE Online's news feed (home page artwork)                            |

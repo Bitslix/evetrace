@@ -24,13 +24,17 @@ export interface WorkerFetch<T> {
  * Until the worker is done the server answers `{ status: "pending" }` (202) and this asks again
  * every few seconds; any other answer is the result.
  */
-export function useWorkerFetch<T>(url: string): WorkerFetch<T> {
+export function useWorkerFetch<T>(
+  url: string,
+  /** A ready answer that is not complete yet (names still loading): shown, and asked for again. */
+  incomplete?: (result: T) => boolean,
+): WorkerFetch<T> {
   const [result, setResult] = useState<T | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt re-runs the fetch on Retry.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt re-runs the fetch on Retry; `incomplete` is only read on an answer.
   useEffect(() => {
     const hit = fetched.get(url);
     if (hit && Date.now() - hit.at < KEEP_MS) {
@@ -48,9 +52,11 @@ export function useWorkerFetch<T>(url: string): WorkerFetch<T> {
         const json = (await res.json()) as { status?: string };
         if (!live) return;
         if (json.status !== "pending") {
-          fetched.set(url, { at: Date.now(), json });
           setPending(false);
           setResult(json as T);
+          // Kept for tab switches only once complete; until then ask again a little slower.
+          if (!incomplete?.(json as T)) fetched.set(url, { at: Date.now(), json });
+          else if (Date.now() - started < POLL_FOR_MS) timer = setTimeout(ask, POLL_MS * 2);
         } else if (Date.now() - started < POLL_FOR_MS) {
           setPending(true);
           timer = setTimeout(ask, POLL_MS);

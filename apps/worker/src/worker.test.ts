@@ -6,6 +6,9 @@ import type { EsiClient } from "@evetrace/esi";
 import { DOOMHEIM_CORP_ID, lookupName, nameLookupKey } from "@evetrace/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobContext } from "./context";
+import { refreshCharacterJob } from "./jobs/character-jobs";
+import { integritySweep } from "./jobs/integrity-sweep";
+import { nameNew } from "./jobs/killmail-backfill";
 import { lookupNameJob } from "./jobs/lookup-name";
 import { discoverNewCharacters } from "./jobs/periodic-jobs";
 import { skillEstimate } from "./jobs/skill-estimate";
@@ -16,6 +19,7 @@ import { kvSet } from "./lib/kv";
 import { JobQueue } from "./queue";
 import { Runner } from "./runner";
 import { applyAffiliations, refreshCharacter, tierFor } from "./services/characters";
+import { refreshCorporation } from "./services/corporations";
 import { ingestKillmail } from "./services/killmails";
 import { resetSkillDataCache } from "./services/skill-estimate";
 
@@ -503,6 +507,40 @@ describe("character details", () => {
     expect(changes(2_124_914_370)).toHaveLength(0);
   });
 
+  it("a 304 for a corp with nothing stored asks once more without the ETag", async () => {
+    ensureEntities(db, "corporation", [98_000_300]);
+    db.$client.prepare(`update corporations set last_esi_update = 1 where id = 98000300`).run();
+    const calls: boolean[] = [];
+    ctx.esi = {
+      corporation: async (_id: number, useEtag = true) => {
+        calls.push(useEtag);
+        return useEtag
+          ? notModified
+          : {
+              ok: true,
+              status: 200,
+              data: {
+                name: "Late Corp",
+                ticker: "LATE",
+                member_count: 3,
+                ceo_id: 1,
+                creator_id: 1,
+                tax_rate: 0.1,
+              },
+            };
+      },
+      corporationAllianceHistory: async () => ({ ok: true, status: 200, data: [] }),
+    } as unknown as EsiClient;
+
+    await refreshCorporation(ctx, 98_000_300);
+
+    expect(calls).toEqual([true, false]);
+    expect(db.$client.prepare(`select name, ticker from corporations where id = 98000300`).get()).toEqual({
+      name: "Late Corp",
+      ticker: "LATE",
+    });
+  });
+
   it("a 304 for stored details only marks the check", async () => {
     ensureEntities(db, "character", [2_124_914_371]);
     db.$client
@@ -521,6 +559,123 @@ describe("character details", () => {
     expect(calls).toBe(1);
     expect(char(2_124_914_371).birthday).toBe(100);
     expect(char(2_124_914_371).last_esi_update).toBeGreaterThan(1);
+  });
+
+  it("refresh-character fetches a new corp at once and names the corps of the history", async () => {
+    const corpCalls: number[] = [];
+    ctx.esi = {
+      character: async () => ok,
+      characterCorpHistory: async () => ({
+        ok: true,
+        status: 200,
+        data: [
+          { corporation_id: 98_000_010, record_id: 1, start_date: "2016-11-25T10:00:00Z" },
+          { corporation_id: 98_501_267, record_id: 2, start_date: "2020-06-01T10:00:00Z" },
+        ],
+      }),
+      corporation: async (id: number) => {
+        corpCalls.push(id);
+        return {
+          ok: true,
+          status: 200,
+          data: {
+            name: "Total Information Awareness",
+            ticker: "TIA4U",
+            member_count: 17,
+            ceo_id: 1,
+            creator_id: 1,
+            tax_rate: 0.1,
+          },
+        };
+      },
+      corporationAllianceHistory: async () => ({ ok: true, status: 200, data: [] }),
+      names: async (ids: number[]) => ({
+        ok: true,
+        status: 200,
+        data: ids.map((id) => ({ id, name: `Corp ${id}`, category: "corporation" })),
+      }),
+    } as unknown as EsiClient;
+    const id = 2_124_914_372;
+    ensureEntities(db, "character", [id]);
+    db.$client.prepare(`update characters set corporation_id = 98501267 where id = ?`).run(id);
+
+    await refreshCharacterJob.run({ id }, ctx);
+
+    const corp = (x: number) =>
+      db.$client.prepare(`select name, ticker, last_esi_update from corporations where id = ?`).get(x) as {
+        name: string | null;
+        ticker: string | null;
+        last_esi_update: number | null;
+      };
+    expect(corpCalls).toEqual([98_501_267]);
+    expect(corp(98_501_267)).toMatchObject({ name: "Total Information Awareness", ticker: "TIA4U" });
+    expect(corp(98_501_267).last_esi_update).not.toBeNull();
+    expect(corp(98_000_010).name).toBe("Corp 98000010");
+  });
+
+  it("a killmail pull names the pilots and corps it brought in, not older unnamed ones", async () => {
+    ensureEntities(db, "character", [90_000_100]);
+    db.$client.prepare(`update characters set created_at = 1 where id = 90000100`).run();
+    const since = Math.floor(Date.now() / 1000);
+    ensureEntities(db, "character", [2_113_663_190]);
+    ensureEntities(db, "corporation", [98_501_268]);
+    const asked: number[] = [];
+    ctx.esi = {
+      names: async (ids: number[]) => {
+        asked.push(...ids);
+        return {
+          ok: true,
+          status: 200,
+          data: ids.map((id) => ({
+            id,
+            name: `Name ${id}`,
+            category: id < 99_000_000 ? "corporation" : "character",
+          })),
+        };
+      },
+    } as unknown as EsiClient;
+
+    await nameNew(ctx, since);
+
+    expect(asked).toEqual([2_113_663_190, 98_501_268]);
+    expect(char(2_113_663_190).name).toBe("Name 2113663190");
+    expect(char(90_000_100).name).toBeNull();
+  });
+
+  it("integrity-sweep hands rows marked fetched but empty back to the sweeps", async () => {
+    ensureEntities(db, "character", [90_000_200, 90_000_201, 90_000_202, 90_000_203]);
+    ensureEntities(db, "corporation", [98_000_200, 98_000_201]);
+    const set = db.$client.prepare(
+      `update characters set name = ?, birthday = ?, is_biomassed = ?, last_esi_update = 5 where id = ?`,
+    );
+    set.run("Fine Pilot", 100, 0, 90_000_200);
+    set.run("Empty Pilot", null, 0, 90_000_201); // fetched, but no details stored
+    set.run("Character 90000202", null, 0, 90_000_202); // placeholder name, never fetched since
+    set.run("Character 90000203", null, 1, 90_000_203); // deleted: stays as it is
+    db.$client
+      .prepare(`update corporations set name = 'Ok', ticker = 'OK', last_esi_update = 5 where id = 98000200`)
+      .run();
+    db.$client
+      .prepare(`update corporations set name = 'No Ticker', last_esi_update = 5 where id = 98000201`)
+      .run();
+    const logs: string[] = [];
+    ctx.log = (m) => void logs.push(m);
+
+    await integritySweep.run({}, ctx);
+
+    const fetched = (table: string, id: number) =>
+      (
+        db.$client.prepare(`select last_esi_update u from ${table} where id = ?`).get(id) as {
+          u: number | null;
+        }
+      ).u;
+    expect(fetched("characters", 90_000_200)).toBe(5);
+    expect(fetched("characters", 90_000_201)).toBeNull();
+    expect(fetched("characters", 90_000_202)).toBeNull();
+    expect(fetched("characters", 90_000_203)).toBe(5);
+    expect(fetched("corporations", 98_000_200)).toBe(5);
+    expect(fetched("corporations", 98_000_201)).toBeNull();
+    expect(logs[0]).toContain("chars=2 corps=1 alliances=0");
   });
 
   it("discover-new-characters stores the details of the id it probed", async () => {

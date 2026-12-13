@@ -275,8 +275,9 @@ export class EsiClient {
     return this.request<EsiAffiliation[]>("POST", "/characters/affiliation/", ids);
   }
 
-  corporation(id: number) {
-    return this.request<EsiCorporation>("GET", `/corporations/${id}/`);
+  /** `useEtag = false` asks for the full answer even when an ETag is stored (no 304). */
+  corporation(id: number, useEtag = true) {
+    return this.request<EsiCorporation>("GET", `/corporations/${id}/`, undefined, useEtag);
   }
 
   corporationAllianceHistory(id: number) {
@@ -287,8 +288,9 @@ export class EsiClient {
     return this.request<number[]>("GET", "/alliances/");
   }
 
-  alliance(id: number) {
-    return this.request<EsiAlliance>("GET", `/alliances/${id}/`);
+  /** `useEtag = false` asks for the full answer even when an ETag is stored (no 304). */
+  alliance(id: number, useEtag = true) {
+    return this.request<EsiAlliance>("GET", `/alliances/${id}/`, undefined, useEtag);
   }
 
   allianceCorporations(id: number) {

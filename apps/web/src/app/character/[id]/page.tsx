@@ -23,12 +23,13 @@ import { CorpHistoryTable } from "@/components/corp-history-table";
 import { DossierPanel, DossierTabs } from "@/components/dossier-tabs";
 import { EntityHeader } from "@/components/entity/entity-header";
 import { EntityLink } from "@/components/entity/entity-link";
+import type { NamePending } from "@/components/entity/pending-name";
 import { LazyNetworkPanel } from "@/components/lazy-network-panel";
 import { OWNERSHIP_LABEL, OwnershipCard } from "@/components/ownership-card";
 import { EntityPageSkeleton } from "@/components/page-skeleton";
 import { PendingEntity } from "@/components/pending";
 import { PvpPanel, pvpSummary } from "@/components/pvp-panel";
-import { describeStatus, type StatusCopy } from "@/components/refresh-status";
+import { describeStatus, ESI_FETCH_COPY, type StatusCopy } from "@/components/refresh-status";
 import { SecStatus } from "@/components/sec-status";
 import { SkillEstimateLine } from "@/components/skill-estimate-line";
 import { Stat } from "@/components/stat";
@@ -289,6 +290,14 @@ function CharacterDetails({
   // Still pulling killmails from zKillboard: the Killmails lane says so and the page polls until done.
   const fetching = killmailFetch(info.id, pvp.status);
   const fetchHint = fetching ? describeStatus(fetching, now, KILLMAILS_COPY) : null;
+  // Corps and alliances not named yet: say in their tooltip what the worker is doing about it
+  // (this pilot's own fetch also fetches its new corp) and that the page fills them in.
+  const ownFetch = data.filling ? getRefreshStatus("character", info.id) : null;
+  const names: NamePending = {
+    live: data.filling,
+    status:
+      ownFetch && WAITING.has(ownFetch.state) ? describeStatus(ownFetch, now, ESI_FETCH_COPY).text : null,
+  };
   const corpLabel = (id: number) => {
     const h = history.find((x) => x.corporation_id === id);
     return h?.corp_ticker ? `[${h.corp_ticker}]` : (h?.corp_name ?? `#${id}`);
@@ -311,6 +320,9 @@ function CharacterDetails({
 
   return (
     <div className="space-y-6">
+      {/* A corp or alliance new to us gets its name within about a minute: poll until it is there
+          (the killmail poll below already re-renders the page while it runs). */}
+      {data.filling && !fetchHint?.pollMs && <AutoRefresh intervalMs={4000} maxTries={45} />}
       <EntityHeader
         kind="character"
         id={info.id}
@@ -325,6 +337,7 @@ function CharacterDetails({
               id={info.corporation_id}
               name={info.corp_name}
               ticker={info.corp_ticker}
+              pending={names}
             />
             {info.alliance_id && (
               <EntityLink
@@ -332,6 +345,7 @@ function CharacterDetails({
                 id={info.alliance_id}
                 name={info.alli_name}
                 ticker={info.alli_ticker}
+                pending={names}
               />
             )}
             {info.title && (
@@ -526,7 +540,12 @@ function CharacterDetails({
         <DossierPanel value="history" label="Corporation history">
           <Card className="py-0">
             <CardContent className="px-0">
-              <CorpHistoryTable history={history} now={now} pending={Boolean(info.history_stale)} />
+              <CorpHistoryTable
+                history={history}
+                now={now}
+                pending={Boolean(info.history_stale)}
+                names={names}
+              />
             </CardContent>
           </Card>
         </DossierPanel>

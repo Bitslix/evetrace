@@ -1,11 +1,13 @@
 "use client";
 
 import { portraitUrl } from "@evetrace/shared";
+import { LoaderCircleIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import type { Network, NetworkEdge, NetworkNode } from "@/lib/data/network";
+import { namePendingTitle } from "../entity/pending-name";
 import { LegendItem, SERIES } from "./chart-bits";
 
 const ROLE_COLOR: Record<NetworkNode["role"], string> = {
@@ -330,6 +332,19 @@ export function NetworkGraph({ data }: { data: Network }) {
                   strokeWidth={2.5}
                   strokeDasharray={n.role === "linked" ? "3 2.5" : undefined}
                 />
+                {!n.name && (
+                  // Name still being fetched: a turning arc around the portrait, like a spinner.
+                  <circle
+                    r={r + 6}
+                    fill="none"
+                    stroke="var(--primary)"
+                    strokeWidth={2}
+                    strokeDasharray={`${(r + 6) * 1.6} ${(r + 6) * 4.7}`}
+                    strokeLinecap="round"
+                    className="pointer-events-none animate-spin"
+                    style={{ transformBox: "fill-box", transformOrigin: "center" }}
+                  />
+                )}
                 <clipPath id={`nc-${n.id}`}>
                   <circle r={r} />
                 </clipPath>
@@ -343,12 +358,13 @@ export function NetworkGraph({ data }: { data: Network }) {
                 />
                 {(n.role === "main" ||
                   n.role === "linked" ||
+                  !n.name ||
                   hover === n.id ||
                   (n.role !== "copilot" && n.score >= 35)) && (
                   <text
                     y={r + 15}
                     textAnchor="middle"
-                    className="fill-foreground text-[11px]"
+                    className={`text-[11px] ${n.name ? "fill-foreground" : "animate-pulse fill-muted-foreground"}`}
                     paintOrder="stroke"
                     stroke="var(--card)"
                     strokeWidth={3}
@@ -364,6 +380,7 @@ export function NetworkGraph({ data }: { data: Network }) {
           <div className="pointer-events-none absolute top-2 left-2 rounded-md border bg-popover px-3 py-2 text-xs">
             <div className="font-medium">{hovered.name ?? `#${hovered.id}`}</div>
             <div className="text-muted-foreground">{ROLE_LABEL[hovered.role]}</div>
+            {!hovered.name && <PendingNote />}
             {hovered.role === "linked" ? (
               <>
                 {hovered.via?.map((v) => (
@@ -380,6 +397,16 @@ export function NetworkGraph({ data }: { data: Network }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Hover line for a pilot whose name is still being fetched; the tab refetches until it is in. */
+function PendingNote() {
+  return (
+    <div className="flex max-w-60 items-start gap-1 text-muted-foreground">
+      <LoaderCircleIcon className="mt-0.5 size-3 shrink-0 animate-spin text-primary" aria-hidden />
+      {namePendingTitle({ live: true })}
     </div>
   );
 }

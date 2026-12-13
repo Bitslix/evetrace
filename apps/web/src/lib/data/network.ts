@@ -1,5 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
+import { hasUnnamed } from "../network-names";
 import { getCharacterAlts, sharedKills } from "./alts";
 import { all } from "./db";
 
@@ -34,14 +35,19 @@ const list = (ids: number[]) => ids.map(() => "?").join(",") || "null";
 
 /**
  * Alt candidates, co-pilots and opponents of a character as a graph. The alt part comes from the
- * worker's stored scoring (see getCharacterAlts); `altsAt` is its time, so a fresh scoring gets a
- * fresh graph. Without a stored scoring the alt part is empty.
+ * worker's stored scoring (see getCharacterAlts); `altsAt` is its time and `killsAt` the time of
+ * the last killmail pull from zKillboard, so a fresh scoring or pull gets a fresh graph. Without a
+ * stored scoring the alt part is empty.
  */
-export async function getCharacterNetwork(id: number, altsAt: number | null): Promise<Network> {
+export async function getCharacterNetwork(
+  id: number,
+  altsAt: number | null,
+  killsAt: number,
+): Promise<Network> {
   "use cache";
-  cacheLife("minutes");
   cacheTag(`character:${id}`);
   void altsAt;
+  void killsAt;
 
   const stored = getCharacterAlts(id, false);
   const scored = stored.status === "ready" ? stored.data : { candidates: [], linked: [] };
@@ -134,5 +140,9 @@ export async function getCharacterNetwork(id: number, altsAt: number | null): Pr
     ...v,
   }));
 
-  return { nodes, edges, copilots, opponents };
+  const network = { nodes, edges, copilots, opponents };
+  // Pilots not named yet get their name within a minute: cache only briefly until then.
+  if (hasUnnamed(network)) cacheLife("seconds");
+  else cacheLife("minutes");
+  return network;
 }
