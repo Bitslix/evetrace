@@ -6,8 +6,12 @@ import {
   HOPPER_LABEL,
   type HopperLevel,
   hopperHint,
+  NAMED_ROLE_DESCRIPTION,
+  type PilotRole,
   PVP_LEVEL_LABEL,
   pvpProfile,
+  ROLE_DESCRIPTION,
+  ROLE_LABEL,
 } from "@evetrace/analysis";
 import { isNpcCorp } from "@evetrace/shared";
 import type { Metadata } from "next";
@@ -51,6 +55,7 @@ import {
 import { getOwnership, type Ownership } from "@/lib/data/ownership";
 import { getPvpView, type PvpView } from "@/lib/data/pvp";
 import { getJobStatus, getRefreshStatus, type RefreshStatus } from "@/lib/data/queue";
+import { getPilotRole, type PilotRoleView } from "@/lib/data/roles";
 import { getSkillEstimate, type SkillEstimateView } from "@/lib/data/skills";
 import {
   getCharacterTimeline,
@@ -168,6 +173,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
     getSkillEstimate(id),
     getPvpView(id),
   ]);
+  const role = getPilotRole(id, data.info.name, pvp.stats);
   return (
     <CharacterDetails
       data={data}
@@ -178,6 +184,7 @@ async function CharacterView({ params }: { params: PageProps<"/character/[id]">[
       wars={wars}
       skills={skills}
       pvp={pvp}
+      role={role}
     />
   );
 }
@@ -253,6 +260,86 @@ function riskFlags({ info, history }: CharacterPage, wars: CharacterWars, now: n
   return flags;
 }
 
+/** Explorers and industrial cynos do ordinary work; the other roles are worth a warning. */
+const ROLE_TONE: Record<PilotRole, Flag["tone"]> = {
+  cyno: "warn",
+  "covert-cyno": "warn",
+  "industrial-cyno": "info",
+  "ganker-scout": "warn",
+  bubble: "warn",
+  scout: "warn",
+  explorer: "info",
+};
+
+/**
+ * What the pilot's losses and name say they fly for, linked to the newest killmail that shows it.
+ * From the name alone ("Bob Cyno") there is no killmail to link.
+ */
+function RoleBadge({ role, now }: { role: PilotRoleView; now: number }) {
+  const latest = role.evidence[0];
+  const named = role.nameWord && <>The name contains “{role.nameWord}”. </>;
+  const badge = (
+    <Badge variant="outline" className={toneClass[ROLE_TONE[role.role]]}>
+      {ROLE_LABEL[role.role]}
+      <span className="font-normal opacity-75">· {latest ? fmtRelative(latest.time, now) : "by name"}</span>
+    </Badge>
+  );
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {latest ? (
+          <a
+            href={`https://zkillboard.com/kill/${latest.killmailId}/`}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-ui="role-badge"
+            data-role={role.role}
+          >
+            {badge}
+          </a>
+        ) : (
+          <span className="cursor-help" data-ui="role-badge" data-role={role.role}>
+            {badge}
+          </span>
+        )}
+      </TooltipTrigger>
+      <TooltipContent className="max-w-96">
+        {latest ? (
+          <div className="space-y-1.5">
+            <div>{ROLE_DESCRIPTION[role.role]}</div>
+            <ul className="space-y-0.5 opacity-90">
+              {role.evidence.map((e) => (
+                <li key={e.killmailId}>
+                  Lost {e.shipName ? `${/^[AEIOU]/.test(e.shipName) ? "an" : "a"} ${e.shipName}` : "a ship"}
+                  {e.moduleName && ` with ${e.moduleName}`}
+                  {e.systemName && ` in ${e.systemName}`} on {fmtDate(e.time)}
+                </li>
+              ))}
+            </ul>
+            <div className="opacity-75">
+              {named}
+              {fmtNum(role.matching)} of {fmtNum(role.losses)} losses on record fit the pattern;{" "}
+              {fmtNum(role.kills)} kill{role.kills === 1 ? "" : "s"} in total. An indication from killmails,
+              not proof. Click for the latest killmail.
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <div>
+              {named}
+              {NAMED_ROLE_DESCRIPTION[role.role === "scout" ? "scout" : "cyno"]}
+            </div>
+            <div className="opacity-75">
+              No loss on record shows it yet; {fmtNum(role.kills)} kill{role.kills === 1 ? "" : "s"} in total.
+              An indication from the name only, not proof.
+            </div>
+          </div>
+        )}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 const roman = (n: number | null) => (n ? (["", "I", "II", "III", "IV", "V"][n] ?? String(n)) : "");
 
 const toneClass: Record<Flag["tone"], string> = {
@@ -270,6 +357,7 @@ function CharacterDetails({
   wars,
   skills,
   pvp,
+  role,
 }: {
   data: CharacterPage;
   timeline: TimelineData;
@@ -280,6 +368,7 @@ function CharacterDetails({
   wars: CharacterWars;
   skills: SkillEstimateView;
   pvp: PvpView;
+  role: PilotRoleView | null;
 }) {
   const { info, history, changes, totals, secHistory } = data;
   const now = Math.floor(Date.now() / 1000);
@@ -396,6 +485,7 @@ function CharacterDetails({
               </TooltipContent>
             </Tooltip>
           ),
+          role && <RoleBadge key="role" role={role} now={now} />,
           ownership.verdict !== "none" && (
             <Tooltip key="ownership">
               <TooltipTrigger asChild>
@@ -477,7 +567,11 @@ function CharacterDetails({
                 {fmtRelative(info.last_killmail_at, now)}
               </span>
             </Stat>
-            <SkillEstimateLine view={skills} characterId={info.id} />
+            <SkillEstimateLine
+              view={skills}
+              characterId={info.id}
+              roleLabel={role ? ROLE_LABEL[role.role] : null}
+            />
           </>
         }
       />

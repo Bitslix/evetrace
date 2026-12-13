@@ -128,7 +128,16 @@ function VerifyButton({ characterId }: { characterId: number }) {
  * ships, weapons and fitted modules on their killmails and the ships zKillboard lists them flying, or
  * how far its computation is.
  */
-export function SkillEstimateLine({ view, characterId }: { view: SkillEstimateView; characterId: number }) {
+export function SkillEstimateLine({
+  view,
+  characterId,
+  roleLabel = null,
+}: {
+  view: SkillEstimateView;
+  characterId: number;
+  /** A role the pilot's name points to ("Possible cyno alt"): shown instead of "Possible carebear". */
+  roleLabel?: string | null;
+}) {
   const { estimate, verified, ssoEnabled, hasSkillData, killmailsChecked, status } = view;
   const busy = status.state !== "idle" && status.state !== "failed";
 
@@ -143,15 +152,20 @@ export function SkillEstimateLine({ view, characterId }: { view: SkillEstimateVi
       <Tooltip>
         <TooltipTrigger asChild>
           <span className="inline-flex cursor-help items-center gap-1 text-sm" data-ui="carebear">
-            <span className="font-medium text-amber-800 dark:text-amber-300">Possible carebear</span>
+            <span className="font-medium text-amber-800 dark:text-amber-300">
+              {roleLabel ?? "Possible carebear"}
+            </span>
             <span className="text-muted-foreground">· no killmails on record, no skill data</span>
             <InfoIcon className="size-3.5 text-muted-foreground" />
           </span>
         </TooltipTrigger>
         <TooltipContent className="max-w-96">
           Neither the live feed nor zKillboard has a single kill or loss for this pilot, in their whole life.
-          Skill points cannot be estimated without killmails. Mining, hauling, trading or industry leave no
-          killmails, nor does PvE as long as no ship is lost.
+          Skill points cannot be estimated without killmails.
+          {roleLabel && " The pilot's name points to that role; the badge in the header says more."} Mining,
+          hauling, trading or industry leave no killmails, nor does PvE as long as no ship is lost. Neither
+          does a scout or cyno alt who has never been caught: once a loss shows a cloak, a cyno or a covert
+          ops hull, the header says so.
         </TooltipContent>
       </Tooltip>
     ) : (
