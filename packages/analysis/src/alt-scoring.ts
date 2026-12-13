@@ -9,9 +9,11 @@ import {
   CROWD_FOLD_MAX,
   type CrowdMember,
   careerOverlap,
+  codedName,
   crowdPlayers,
   FOUNDER_CORP_MAX,
   FOUNDER_SET_MIN,
+  HOLDING_CORP_MAX,
   INITIAL_REST_MIN,
   isPlaceholderName,
   nameParts,
@@ -546,16 +548,24 @@ export function altScoring(db: SqlReader) {
     return crowdPlayers(members) / members.length;
   }
 
-  /** Corp stints per character, for the separate-careers check. */
+  /** Corp stints per character, for the separate-careers check, with the holding corps each runs. */
   function careers(ids: number[]): Map<number, CareerStint[]> {
     const out = new Map<number, CareerStint[]>();
-    for (const r of all<{ id: number; corp: number; start: number; end: number | null }>(
-      `select character_id id, corporation_id corp, start_date start, end_date "end"
-     from char_corp_history where character_id in (${list(ids)})`,
+    for (const r of all<{ id: number; corp: number; start: number; end: number | null; holding: number }>(
+      `select h.character_id id, h.corporation_id corp, h.start_date start, h.end_date "end",
+            coalesce(c.member_count_esi between 1 and ${HOLDING_CORP_MAX}
+                     and h.character_id in (c.ceo_id, c.creator_id), 0) holding
+     from char_corp_history h left join corporations c on c.id = h.corporation_id and c.is_npc = 0
+     where h.character_id in (${list(ids)})`,
       ...ids,
     )) {
       const arr = out.get(r.id) ?? [];
-      arr.push({ corporationId: r.corp, start: r.start, end: r.end });
+      arr.push({
+        corporationId: r.corp,
+        start: r.start,
+        end: r.end,
+        ...(r.holding ? { holding: true } : {}),
+      });
       out.set(r.id, arr);
     }
     return out;
@@ -614,8 +624,8 @@ export function altScoring(db: SqlReader) {
   /**
    * Characters whose names may belong to the same player, for {@link nameSimilarity} to judge: the
    * same parts in any order ("Py Te", "Te Py", "Py Te 2"), the parts run together ("PyTe"), each
-   * distinctive part ("Quorks" → "Quorks Alt", "Quorks Tadaruwa") and the neighbours of a number
-   * ("689006" → "6890…", "Miner 07" → "Miner …").
+   * distinctive part ("Quorks" → "Quorks Alt", "Quorks Tadaruwa"), the neighbours of a number
+   * ("689006" → "6890…", "Miner 07" → "Miner …") and the stem of a coded name ("DarkerDY" → "Darker…").
    */
   function nameLookalikes(id: number, name: string | null): number[] {
     if (!name || isPlaceholderName(name)) return [];
@@ -644,6 +654,9 @@ export function altScoring(db: SqlReader) {
         if (c !== t[0]?.toLowerCase())
           queries.add(parts.map((p) => (p === t ? `"${c}${rest.replace(/"/g, "")}"` : term(p))).join(" "));
     }
+    // The stem of a coded name ("DarkerDY" → "Darker…"), for the others of its set.
+    const coded = codedName(name);
+    if (coded) queries.add(term(coded.stem));
     for (const t of parts) {
       if (t.length >= 4 && !/\d/.test(t)) queries.add(term(t));
       const m = t.match(/^(.*?)(\d+)$/);
