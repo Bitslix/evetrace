@@ -1,4 +1,5 @@
 import { assessRecruitment, plainDescription } from "@evetrace/analysis";
+import { CircleHelpIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { io } from "next/cache";
 import { notFound } from "next/navigation";
@@ -24,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   type CorporationPage,
   type CorporationRecruits,
@@ -209,11 +211,26 @@ function CorporationDetails({
           <>
             <Stat label="Members">
               {fmtNum(members)}
-              {info.member_count_esi !== null && info.member_count_tracked !== info.member_count_esi && (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  ({fmtNum(info.member_count_tracked)} tracked)
-                </span>
-              )}
+              {/* NPC corps are never counted (millions of members), so "0 tracked" would mislead. */}
+              {!info.is_npc &&
+                info.member_count_esi !== null &&
+                info.member_count_tracked !== info.member_count_esi && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className="ml-1 inline-flex cursor-help items-center gap-1 text-xs text-muted-foreground"
+                        data-ui="tracked-members"
+                      >
+                        ({fmtNum(info.member_count_tracked)} tracked)
+                        <CircleHelpIcon className="size-3" />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-72">
+                      Members already known to EVETrace. EVE only gives the total, not the names; we find the
+                      others through killmails and page visits.
+                    </TooltipContent>
+                  </Tooltip>
+                )}
             </Stat>
             <Stat label="Δ 7d / 30d">
               <Delta value={info.delta_7d} /> / <Delta value={info.delta_30d} />
