@@ -6,6 +6,7 @@ import type { EsiClient } from "@evetrace/esi";
 import { DOOMHEIM_CORP_ID, lookupName, nameLookupKey } from "@evetrace/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobContext } from "./context";
+import { refreshCharacterJob } from "./jobs/character-jobs";
 import { lookupNameJob } from "./jobs/lookup-name";
 import { discoverNewCharacters } from "./jobs/periodic-jobs";
 import { skillEstimate } from "./jobs/skill-estimate";
@@ -521,6 +522,58 @@ describe("character details", () => {
     expect(calls).toBe(1);
     expect(char(2_124_914_371).birthday).toBe(100);
     expect(char(2_124_914_371).last_esi_update).toBeGreaterThan(1);
+  });
+
+  it("refresh-character fetches a new corp at once and names the corps of the history", async () => {
+    const corpCalls: number[] = [];
+    ctx.esi = {
+      character: async () => ok,
+      characterCorpHistory: async () => ({
+        ok: true,
+        status: 200,
+        data: [
+          { corporation_id: 98_000_010, record_id: 1, start_date: "2016-11-25T10:00:00Z" },
+          { corporation_id: 98_501_267, record_id: 2, start_date: "2020-06-01T10:00:00Z" },
+        ],
+      }),
+      corporation: async (id: number) => {
+        corpCalls.push(id);
+        return {
+          ok: true,
+          status: 200,
+          data: {
+            name: "Total Information Awareness",
+            ticker: "TIA4U",
+            member_count: 17,
+            ceo_id: 1,
+            creator_id: 1,
+            tax_rate: 0.1,
+          },
+        };
+      },
+      corporationAllianceHistory: async () => ({ ok: true, status: 200, data: [] }),
+      names: async (ids: number[]) => ({
+        ok: true,
+        status: 200,
+        data: ids.map((id) => ({ id, name: `Corp ${id}`, category: "corporation" })),
+      }),
+    } as unknown as EsiClient;
+    const id = 2_124_914_372;
+    ensureEntities(db, "character", [id]);
+    db.$client.prepare(`update characters set corporation_id = 98501267 where id = ?`).run(id);
+
+    await refreshCharacterJob.run({ id }, ctx);
+
+    const corp = (x: number) =>
+      db.$client.prepare(`select name, ticker, last_esi_update from corporations where id = ?`).get(x) as {
+        name: string | null;
+        ticker: string | null;
+        last_esi_update: number | null;
+      };
+    expect(corpCalls).toEqual([98_501_267]);
+    expect(corp(98_501_267)).toMatchObject({ name: "Total Information Awareness", ticker: "TIA4U" });
+    expect(corp(98_501_267).last_esi_update).not.toBeNull();
+    expect(corp(98_000_010).name).toBe("Corp 98000010");
   });
 
   it("discover-new-characters stores the details of the id it probed", async () => {

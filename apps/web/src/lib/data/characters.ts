@@ -63,6 +63,11 @@ export interface CharacterPage {
   changes: ChangeEntry[];
   totals: { kills: number; losses: number; isk_destroyed: number; isk_lost: number };
   secHistory: { recorded_at: number; value: number }[];
+  /**
+   * The worker is still filling this character in: its ESI details, its history, or the name of
+   * its corp, alliance or a corp of its history (new corps are fetched within about a minute).
+   */
+  filling: boolean;
 }
 
 /**
@@ -91,10 +96,6 @@ export async function getCharacterPage(id: number): Promise<CharacterPage | null
     cacheLife("seconds");
     return null;
   }
-  // Not fully fetched yet (or history pending): keep the cache short so the page fills in quickly.
-  if (info.last_esi_update === null || info.history_stale) cacheLife("seconds");
-  else cacheLife("minutes");
-
   const history = all<Omit<HistoryStint, "alliances"> & { alliances: string }>(
     `select h.record_id, h.corporation_id, co.name corp_name, co.ticker corp_ticker,
             coalesce(co.is_npc, 0) is_npc, coalesce(co.is_closed, 0) is_closed, h.start_date, h.end_date,
@@ -115,6 +116,16 @@ export async function getCharacterPage(id: number): Promise<CharacterPage | null
     return { ...h, alliances };
   });
 
+  const filling =
+    info.last_esi_update === null ||
+    Boolean(info.history_stale) ||
+    (info.corporation_id != null && !info.corp_name) ||
+    (info.alliance_id != null && !info.alli_name) ||
+    history.some((h) => !h.corp_name);
+  // Not filled in yet: keep the cache short so the page picks up the worker's result quickly.
+  if (filling) cacheLife("seconds");
+  else cacheLife("minutes");
+
   const totals =
     get<CharacterPage["totals"]>(
       `select coalesce(sum(kills), 0) kills, coalesce(sum(losses), 0) losses,
@@ -128,7 +139,7 @@ export async function getCharacterPage(id: number): Promise<CharacterPage | null
     id,
   );
 
-  return { info, history, changes: getChanges("character", id), totals, secHistory };
+  return { info, history, changes: getChanges("character", id), totals, secHistory, filling };
 }
 
 const emptyTotals = { kills: 0, losses: 0, isk_destroyed: 0, isk_lost: 0 };

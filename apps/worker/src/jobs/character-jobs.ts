@@ -2,7 +2,9 @@ import type { EsiAffiliation } from "@evetrace/esi";
 import type { JobContext } from "../context";
 import { esiReady } from "../lib/gate";
 import { chunk, nowSec, pEach } from "../lib/util";
+import { refreshAlliance } from "../services/alliances";
 import { applyAffiliations, refreshCharacter, resolveNames, syncCorpHistory } from "../services/characters";
+import { refreshCorporation } from "../services/corporations";
 import { defineJob } from "./types";
 
 const ids = (rows: unknown[]) => (rows as { id: number }[]).map((r) => r.id);
@@ -15,8 +17,41 @@ export const refreshCharacterJob = defineJob<{ id: number }>({
   async run({ id }, ctx) {
     await refreshCharacter(ctx, id);
     await syncCorpHistory(ctx, id);
+    await fillAffiliations(ctx, id);
   },
 });
+
+/**
+ * A visitor is waiting for this character: fetch its corp and alliance now when they are new
+ * (the sweeps would reach them only within the next minute) and name every corp of its history
+ * in one call. A failure here leaves the rest to the sweeps instead of failing the character.
+ */
+async function fillAffiliations(ctx: JobContext, id: number): Promise<void> {
+  const c = ctx.db.$client;
+  const unfetched = (table: "corporations" | "alliances", x: number | null | undefined): x is number =>
+    x != null && c.prepare(`select 1 from ${table} where id = ? and last_esi_update is null`).get(x) != null;
+  try {
+    const char = c.prepare(`select corporation_id, alliance_id from characters where id = ?`).get(id) as
+      | { corporation_id: number | null; alliance_id: number | null }
+      | undefined;
+    if (unfetched("corporations", char?.corporation_id)) await refreshCorporation(ctx, char.corporation_id);
+    if (unfetched("alliances", char?.alliance_id)) await refreshAlliance(ctx, char.alliance_id);
+    const unnamed = ids(
+      c
+        .prepare(
+          `select distinct h.corporation_id id from char_corp_history h
+           join corporations co on co.id = h.corporation_id
+           where h.character_id = ? and co.name is null`,
+        )
+        .all(id),
+    );
+    await resolveNames(ctx, unnamed);
+  } catch (e) {
+    ctx.log(
+      `[refresh-character] ${id}: corp details left to the sweeps (${e instanceof Error ? e.message : e})`,
+    );
+  }
+}
 
 /**
  * Names first (cheap, 1000 per call) for freshly discovered entities, then detailed

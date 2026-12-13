@@ -311,6 +311,9 @@ function CharacterDetails({
 
   return (
     <div className="space-y-6">
+      {/* A corp or alliance new to us gets its name within about a minute: poll until it is there
+          (the killmail poll below already re-renders the page while it runs). */}
+      {data.filling && !fetchHint?.pollMs && <AutoRefresh intervalMs={4000} maxTries={45} />}
       <EntityHeader
         kind="character"
         id={info.id}
