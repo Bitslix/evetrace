@@ -126,28 +126,30 @@ Copy the example file and edit it:
 cp .env.example .env
 ```
 
-| Variable                       | Required | Default                   | Purpose                                                                |
-| ------------------------------ | :------: | ------------------------- | ---------------------------------------------------------------------- |
-| `USER_AGENT`                   |   yes    | –                         | Sent to every external service: app name, site and a contact           |
-| `SITE_URL`                     |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images        |
-| `DATABASE_URL`                 |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute               |
-| `NODE_ENV`                     |          | `development`             | `production` also turns on discovery of newly created characters       |
-| `WORKER_CONCURRENCY`           |          | `8`                       | Jobs running at the same time                                          |
-| `WORKER_RESERVED_SLOTS`        |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits       |
-| `WORKER_COMPUTE_THREADS`       |          | `3`                       | Threads for heavy reads (activity profiles, alt scoring); `0` = inline |
-| `ESI_MAX_INFLIGHT`             |          | `20`                      | ESI requests in flight across all jobs                                 |
-| `ESI_BASE_URL`                 |          | `https://esi.evetech.net` | ESI endpoint                                                           |
-| `ESI_COMPATIBILITY_DATE`       |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                              |
-| `WAR_BACKFILL_MIN_ID`          |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                                 |
-| `WAR_SYNC_BUDGET`              |          | `900`                     | Wars fetched per `war-sync` run                                        |
-| `WAR_SYNC_DELAY_MS`            |          | `400`                     | Pause between war requests                                             |
-| `SKILL_ESTIMATE_MAX_KILLMAILS` |          | `1000`                    | Skill point floor: at most this many of a pilot's newest killmails     |
-| `SQLITE_MMAP_MB`               |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                         |
-| `SLOW_QUERY_MS`                |          | –                         | The web app logs SQL statements slower than this                       |
-| `WEB_PORT`                     |          | `3000`                    | Docker Compose only: host port of the web container                    |
-| `EVE_SSO_CLIENT_ID`            |          | –                         | EVE SSO application for "Verify me"; empty = off                       |
-| `EVE_SSO_CLIENT_SECRET`        |          | –                         | Its secret: in `.env.worker`, read by the worker only                  |
-| `SSO_TOKEN_KEY`                |          | –                         | 32 bytes, base64: encrypts stored refresh tokens (`.env.worker`)       |
+| Variable                        | Required | Default                   | Purpose                                                                |
+| ------------------------------- | :------: | ------------------------- | ---------------------------------------------------------------------- |
+| `USER_AGENT`                    |   yes    | –                         | Sent to every external service: app name, site and a contact           |
+| `SITE_URL`                      |   yes    | `http://localhost:3000`   | Public base URL, used for canonical links and Open Graph images        |
+| `DATABASE_URL`                  |          | `file:./data/evetrace.db` | SQLite file, relative to the repository root or absolute               |
+| `NODE_ENV`                      |          | `development`             | `production` also turns on discovery of newly created characters       |
+| `WORKER_CONCURRENCY`            |          | `8`                       | Jobs running at the same time                                          |
+| `WORKER_RESERVED_SLOTS`         |          | `2`                       | Of those, slots kept free for refreshes triggered by page visits       |
+| `WORKER_COMPUTE_THREADS`        |          | `3`                       | Threads for heavy reads (activity profiles, alt scoring); `0` = inline |
+| `ESI_MAX_INFLIGHT`              |          | `20`                      | ESI requests in flight across all jobs                                 |
+| `ESI_BASE_URL`                  |          | `https://esi.evetech.net` | ESI endpoint                                                           |
+| `ESI_COMPATIBILITY_DATE`        |          | `2025-08-26`              | `X-Compatibility-Date` header sent to ESI                              |
+| `WAR_BACKFILL_MIN_ID`           |          | `600000`                  | Oldest war id to backfill (≈ May 2018)                                 |
+| `WAR_SYNC_BUDGET`               |          | `900`                     | Wars fetched per `war-sync` run                                        |
+| `WAR_SYNC_DELAY_MS`             |          | `400`                     | Pause between war requests                                             |
+| `SKILL_ESTIMATE_MAX_KILLMAILS`  |          | `1000`                    | Skill point floor: at most this many of a pilot's newest killmails     |
+| `SQLITE_MMAP_MB`                |          | `1024`                    | Memory-mapped I/O for SQLite in MB (`0` = off)                         |
+| `SLOW_QUERY_MS`                 |          | –                         | The web app logs SQL statements slower than this                       |
+| `WEB_PORT`                      |          | `3000`                    | Docker Compose only: host port of the web container                    |
+| `KILLMAIL_FEED_RETENTION_HOURS` |          | `48`                      | Hours the raw R2Z2 packages are kept for `/api/internal/killmails`     |
+| `INTERNAL_API_TOKEN`            |          | –                         | Bearer token for `/api/internal/killmails`; empty = endpoint off (404) |
+| `EVE_SSO_CLIENT_ID`             |          | –                         | EVE SSO application for "Verify me"; empty = off                       |
+| `EVE_SSO_CLIENT_SECRET`         |          | –                         | Its secret: in `.env.worker`, read by the worker only                  |
+| `SSO_TOKEN_KEY`                 |          | –                         | 32 bytes, base64: encrypts stored refresh tokens (`.env.worker`)       |
 
 ### "Verify me" (EVE SSO)
 
@@ -429,7 +431,7 @@ the same page still cause a single refresh.
 
 | Job                                        | Schedule           | Task                                                                                                  |
 | ------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------- |
-| `killmail-feed`                            | 1 min (runs ~50 s) | Read R2Z2, store killmails and participants, aggregate activity and co-pilots                         |
+| `killmail-feed`                            | 1 min (runs ~50 s) | Read R2Z2, store killmails and participants, aggregate activity and co-pilots; keep the raw packages  |
 | `affiliation-sweep`                        | 20 s               | Detect corporation / alliance changes and biomassing (tiered: 1 h … 7 d)                              |
 | `character-sweep`                          | 1 min              | Names (bulk), birthday, security status, title                                                        |
 | `history-sweep`                            | 1 min              | Corporation history of characters that changed                                                        |
@@ -469,7 +471,10 @@ EVETrace is a guest on other people's servers and paces itself accordingly:
 - **Forums** – one page every 1.5 s, shared by both forum jobs.
 - **EVE Ref** – one request per second, only for types missing from the SDE; every answer is cached for good.
 - On 429, 420 or 503 a host is left alone until `Retry-After` has passed (for an hour after a zKillboard 403).
+  zKillboard pauses grow while it keeps refusing: 2 minutes, then 4, 8, 16, up to 30 minutes.
   Jobs that hit a paused host go back into the queue without using up an attempt.
+- R2Z2's `sequence.json` is only read to find the starting point, and when the next sequence stayed missing ten
+  times in a row (a gap, or a quiet feed); a caught-up feed waits 6 s and asks for the next number again.
 
 ### Worker CLI
 
@@ -489,6 +494,12 @@ pnpm worker backup <file>              # consistent copy of the database, safe w
   kind (`/character/<corp-id>`) redirects to the right page.
 - **API v1** (EVE Who format, CORS `*`):
   `/api/{character|corplist|allilist|corpdeparted|corpjoined}/<id>[/page/<n>]`, `/autocomplete/<query>`.
+- **Internal**: `/api/internal/killmails?after=<seq>&limit=<n>` hands the raw R2Z2 packages the worker read
+  (kept for `KILLMAIL_FEED_RETENTION_HOURS`) to services on the same IP, so only one of them polls zKillboard.
+  Requires `Authorization: Bearer <INTERNAL_API_TOKEN>` (404 when the token is not configured, 401 when it does
+  not match). `after` defaults to 0, `limit` to 500 (max 1000). Answer:
+  `{"packages": [...], "next": <seq of the last package, or after>, "head": <newest seq kept>, "oldest": <oldest seq kept>}`;
+  ask again with `after=next`. Never cached.
 - **API v2**: `/api/v2/character/<id>/alts` (candidates with signals; scored by the worker, so a first request may answer `202` with `"status": "pending"` and empty lists: ask again a few seconds later), `/api/v2/corporation/<id>/members`.
 
 ## Development

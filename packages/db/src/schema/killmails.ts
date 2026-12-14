@@ -58,3 +58,18 @@ export const killmailParticipants = sqliteTable(
     index("kmp_alliance_idx").on(t.allianceId, t.time),
   ],
 );
+
+/**
+ * The R2Z2 packages exactly as zKillboard served them (killmail_id, hash, esi, zkb, sequence_id,
+ * uploaded_at), kept for KILLMAIL_FEED_RETENTION_HOURS. Read by GET /api/internal/killmails so
+ * sister services on the same IP need not poll R2Z2 themselves. `received_at` is unix seconds.
+ */
+export const killmailFeed = sqliteTable(
+  "killmail_feed",
+  {
+    seq: integer("seq").primaryKey(),
+    receivedAt: integer("received_at").notNull(),
+    package: text("package").notNull(),
+  },
+  (t) => [index("killmail_feed_received_at_idx").on(t.receivedAt)],
+);
