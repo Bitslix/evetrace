@@ -17,6 +17,7 @@ import {
   SIGNAL_MAX,
   sameScheme,
   scoreAlt,
+  seriesName,
 } from "./alts";
 
 const flat = new Array(24).fill(0);
@@ -625,6 +626,75 @@ describe("a set named with one stem and another code", () => {
   });
 });
 
+describe("a set named with one stem and another series word", () => {
+  const sim = (a: string, b: string) => nameSimilarity(a, b);
+
+  it("reads Greek letters, number words and their cuts glued onto one stem", () => {
+    expect(seriesName("Pro MinGamma")).toEqual({ stem: "promin", word: "gamma" });
+    expect(seriesName("Pro MinDelte")).toEqual({ stem: "promin", word: "delta" });
+    expect(seriesName("Pro MinSec")).toEqual({ stem: "promin", word: "second" });
+    expect(seriesName("Pro Min Epsilon")).toEqual({ stem: "promin", word: "epsilon" });
+    expect(sim("Pro MinOne", "Pro MinGamma")).toMatchObject({ kind: "word", value: 0.5 });
+    expect(sim("Pro MinSec", "Pro MinEpsilon")).toMatchObject({ kind: "word", value: 0.5 });
+  });
+
+  it("leaves short stems, numbers, other stems and plain words alone", () => {
+    expect(seriesName("MinGamma")).toBeNull();
+    expect(seriesName("Bob Alpha")).toBeNull();
+    expect(seriesName("Pro Min2")).toBeNull();
+    expect(seriesName("Pro MinGarden")).toBeNull();
+    expect(sim("Pro MinOne", "Pro MaxGamma").kind).not.toBe("word");
+    expect(sim("Pro MinDelte", "Pro MinDelta").kind).not.toBe("word");
+  });
+
+  it("is not listed on the name alone, but is once the corp history backs it", () => {
+    const alone = scoreAlt({ ...base, nameA: "Pro MinOne", nameB: "Pro MinGamma" });
+    expect(altListed(alone)).toBe(false);
+    const r = scoreAlt({
+      ...base,
+      nameA: "Pro MinOne",
+      nameB: "Pro MinGamma",
+      sameCorp: true,
+      career: { bothDays: 3000, togetherDays: 2900, sharedCorps: 3 },
+      syncEvents: [1, 2, 3].map((i) => ({
+        corpId: 98000000 + i,
+        join: true,
+        leave: false,
+        crowd: 2,
+        npc: false,
+        joinTight: true,
+        joinAt: 1_700_000_000 + i * 90 * 86_400,
+      })),
+    });
+    expect(r.signals.find((s) => s.key === "batch")?.label).toBe("Name and corp history match");
+    expect(r.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
+  });
+});
+
+describe("a fleet moving within minutes counts as one player", () => {
+  const squad = ["Kraygorn Maulerant", "Zorbo Thelonious", "Py Te", "Aria Voss"].map((name, i) => ({
+    id: 2114000000 + i * 5000,
+    name,
+    birthday: 1_530_000_000 + i * 9 * 86_400,
+  }));
+
+  const fleet = ["Pro MinOne", "Pro MinSec", "Pro MinGamma", "Pro MinDelte"].map((name, i) => ({
+    ...(squad[i] as (typeof squad)[number]),
+    name,
+  }));
+
+  it("folds the characters the fleet links when their names follow one scheme", () => {
+    expect(crowdPlayers(fleet)).toBe(4);
+    expect(crowdPlayers(fleet, () => true)).toBe(1);
+    const firstTwo = new Set([fleet[0]?.id, fleet[1]?.id]);
+    expect(crowdPlayers(fleet, (a, b) => firstTwo.has(a) && firstTwo.has(b))).toBe(3);
+  });
+
+  it("keeps a squad of friends that always moves as one: unrelated names stay players", () => {
+    expect(crowdPlayers(squad, () => true)).toBe(4);
+  });
+});
+
 describe("a holding corp is not a career apart", () => {
   const Y = 365 * 86_400;
   const now = 3 * Y;
@@ -700,7 +770,7 @@ describe("a numbered set moving along counts as one player", () => {
     const folded = scoreAlt({ ...base, syncEvents: moves(2, 12) });
     expect(squad.score).toBeLessThan(ALT_MIN_SCORE);
     expect(folded.score).toBeGreaterThanOrEqual(ALT_MIN_SCORE);
-    expect(folded.signals[0]?.detail).toContain("one numbered set");
+    expect(folded.signals[0]?.detail).toContain("count as one player");
   });
 });
 

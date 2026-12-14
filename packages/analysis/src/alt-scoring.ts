@@ -11,6 +11,8 @@ import {
   careerOverlap,
   codedName,
   crowdPlayers,
+  FLEET_CORPS_MIN,
+  FLEET_OCCASIONS_MIN,
   FOUNDER_CORP_MAX,
   FOUNDER_SET_MIN,
   HOLDING_CORP_MAX,
@@ -345,8 +347,8 @@ export function altScoring(db: SqlReader) {
   }
 
   /**
-   * Counts each event's crowd in players instead of characters: a numbered set rolled the same day
-   * moving along counts once (see {@link crowdPlayers}). Only crowds of three to
+   * Counts each event's crowd in players instead of characters: a numbered set rolled the same day,
+   * or a fleet moving within minutes time and again, counts once (see {@link crowdPlayers}). Only crowds of three to
    * {@link CROWD_FOLD_MAX}: a pair needs no folding, a big intake is many players anyway.
    */
   function foldCrowds(windows: Map<SyncEvent, { j?: string; l?: string }>): void {
@@ -382,11 +384,16 @@ export function altScoring(db: SqlReader) {
       ))
         members.set(r.id, r);
     }
+    const fleet = fleetLinks(ids);
+    const linked = (a: number, b: number) => fleet.has(a < b ? `${a}:${b}` : `${b}:${a}`);
     const players = new Map<string, number>();
     for (const [key, crowd] of crowds)
       players.set(
         key,
-        crowdPlayers(crowd.map((id) => members.get(id) ?? { id, name: null, birthday: null })),
+        crowdPlayers(
+          crowd.map((id) => members.get(id) ?? { id, name: null, birthday: null }),
+          linked,
+        ),
       );
     for (const [e, w] of windows) {
       for (const kind of ["j", "l"] as const) {
@@ -400,6 +407,36 @@ export function altScoring(db: SqlReader) {
       }
       e.crowd = Math.min(e.joinCrowd ?? Number.POSITIVE_INFINITY, e.leaveCrowd ?? Number.POSITIVE_INFINITY);
     }
+  }
+
+  /**
+   * Pairs among `ids` that are one player's fleet: they joined or left the same player corp within
+   * minutes of each other on {@link FLEET_OCCASIONS_MIN} separate days, in {@link FLEET_CORPS_MIN}
+   * corps or more ("a:b" with a < b). A switch (leaving one corp, joining the next) is one day,
+   * as long as it does not span midnight UTC.
+   */
+  function fleetLinks(ids: number[]): Set<string> {
+    if (ids.length < 2) return new Set();
+    const set = `(select value from json_each(?))`;
+    const moves = (col: "start_date" | "end_date") =>
+      `select x.character_id a, y.character_id b, x.corporation_id corp, x.${col} / ${DAY} day
+       from char_corp_history x
+       join char_corp_history y on y.corporation_id = x.corporation_id and y.character_id > x.character_id
+         and y.${col} between x.${col} - ${TIGHT} and x.${col} + ${TIGHT}
+       where x.character_id in ${set} and y.character_id in ${set}
+         and x.corporation_id > ${NPC_CORP_MAX_ID} and x.${col} is not null`;
+    const json = JSON.stringify(ids);
+    return new Set(
+      all<{ a: number; b: number }>(
+        `select a, b from (${moves("start_date")} union all ${moves("end_date")})
+         group by a, b
+         having count(distinct day) >= ${FLEET_OCCASIONS_MIN} and count(distinct corp) >= ${FLEET_CORPS_MIN}`,
+        json,
+        json,
+        json,
+        json,
+      ).map((r) => `${r.a}:${r.b}`),
+    );
   }
 
   /** Shared kills from the co-pilot table (pairs stored with char_a < char_b). */
