@@ -16,13 +16,13 @@ export interface SyncEvent {
   leave: boolean;
   /**
    * Players (incl. both) that joined/left this corp in the same window – discounts block moves. A
-   * numbered set of characters rolled together counts once; see {@link crowdPlayers}.
+   * numbered set of characters rolled together, or a fleet, counts once; see {@link crowdPlayers}.
    */
   crowd: number;
   /** The crowd of the join alone, and of the leave alone (unset: {@link crowd}). */
   joinCrowd?: number;
   leaveCrowd?: number;
-  /** Characters of the crowd that were folded into one player each because they are one set. */
+  /** Characters of the crowd that were folded into one player each because they are one set or fleet. */
   batched?: number;
   npc: boolean;
   /** Joined within minutes of each other (false: only within the 48 h window; unset: unknown). */
@@ -437,7 +437,8 @@ export type NameMatch =
   | "single"
   | "part"
   | "scheme"
-  | "code";
+  | "code"
+  | "word";
 
 /**
  * Capital I and small l look the same in the game's font, so "SixShooter IllIlIllIl" and
@@ -498,6 +499,73 @@ export function sameScheme(pa: readonly string[], pb: readonly string[]): boolea
 
 /** A coded name's stem needs this many letters: shorter ones collide by chance. */
 const CODE_STEM_MIN = 5;
+
+/**
+ * Words players number a set with instead of digits: Greek letters, number words and ordinals.
+ * "two" is left to the alt words ("Bob" / "Bob Two").
+ */
+const SERIES_WORDS = [
+  "alpha",
+  "beta",
+  "gamma",
+  "delta",
+  "epsilon",
+  "zeta",
+  "eta",
+  "theta",
+  "iota",
+  "kappa",
+  "lambda",
+  "omicron",
+  "sigma",
+  "upsilon",
+  "omega",
+  "one",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "first",
+  "second",
+  "third",
+  "fourth",
+  "fifth",
+  "sixth",
+  "seventh",
+  "eighth",
+  "ninth",
+  "tenth",
+];
+/** The shortest stem before a series word: "Pro Min" + "Gamma"; shorter ones collide by chance. */
+const SERIES_STEM_MIN = 4;
+
+/**
+ * The series word a name part stands for: the word itself, a slip of one letter in a long one
+ * ("Delte"), or a cut of three letters or more ("Sec", "Eps"). Null for any other part.
+ */
+function seriesWord(part: string): string | null {
+  if (part.length < 3) return null;
+  for (const w of SERIES_WORDS) if (w === part) return w;
+  for (const w of SERIES_WORDS) if (w.length >= 5 && part.length >= 5 && levenshtein(w, part) === 1) return w;
+  for (const w of SERIES_WORDS) if (w.length > part.length && w.startsWith(part)) return w;
+  return null;
+}
+
+/**
+ * A name ending in a series word, also glued on in camel case ("Pro MinGamma", "Pro Min Gamma"):
+ * the stem before it and the word it stands for. Null for any other name.
+ */
+export function seriesName(name: string): { stem: string; word: string } | null {
+  const parts = nameParts(name.normalize("NFKC").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
+  if (parts.length < 2) return null;
+  const word = seriesWord(parts[parts.length - 1] as string);
+  const stem = parts.slice(0, -1).join("");
+  return word && stem.length >= SERIES_STEM_MIN && !/\d/.test(stem) ? { stem, word } : null;
+}
 
 /**
  * A name ending in a short code in capitals or digits after a lower-case stem ("DarkerDY",
@@ -608,6 +676,14 @@ export function nameSimilarity(a: string, b: string, common?: ReadonlySet<string
   )
     add(0.5, "code", `the same name with another code (“${a}” / “${b}”)`);
 
+  // The same stem numbered with words: "Pro MinOne" / "Pro MinSec" / "Pro MinGamma". A set named
+  // that way mixes Greek letters and number words; a hint for the corp history to back, since
+  // "Dark Alpha" and "Dark Omega" can be two players.
+  const wordA = seriesName(a);
+  const wordB = seriesName(b);
+  if (wordA && wordB && wordA.stem === wordB.stem && wordA.word !== wordB.word)
+    add(0.5, "word", `the same name with another series word (“${a}” / “${b}”)`);
+
   // Alt suffix: the same name with "Alt", "Cyno", "Jr" … or a number word added.
   const core = (p: string[]) => p.filter((t) => !ALT_WORDS.has(t) && !/^\d+$/.test(t) && !ROMAN[t]).join(" ");
   const ka = core(pa);
@@ -683,6 +759,25 @@ export interface CrowdMember {
  */
 export const CROWD_FOLD_MAX = 40;
 
+/**
+ * One player's fleet: characters that joined or left the same player corp within minutes of each
+ * other on this many separate days. Friends land in a new corp the same day, once its director
+ * accepts them; one player clicking through their characters lands in the same minutes, every time.
+ */
+export const FLEET_OCCASIONS_MIN = 3;
+/** ... in at least this many player corps, so one corp's mass moves do not make a fleet. */
+export const FLEET_CORPS_MIN = 2;
+
+/** How alike two names of one fleet must at least be: a naming scheme, another code or series word. */
+const FLEET_NAME_MIN = 0.5;
+
+/** Two characters of one fleet: linked by their moves, with names alike. */
+function sameFleet(a: CrowdMember, b: CrowdMember, fleet?: (a: number, b: number) => boolean): boolean {
+  return Boolean(
+    fleet && a.name && b.name && fleet(a.id, b.id) && nameSimilarity(a.name, b.name).value >= FLEET_NAME_MIN,
+  );
+}
+
 /** Ids this close were created within about a day of each other. */
 const ID_DAY = 24 * ID_HOUR;
 
@@ -702,9 +797,15 @@ export function sameSet(a: CrowdMember, b: CrowdMember): boolean {
  * numbered or near-identical names, created within a day of each other ("zyc001" … "zyc014"), is
  * one player's and counts once: a multiboxer moving a dozen alts behind their main otherwise looks
  * like a squad of fourteen friends, and the group discount hides exactly the pairing that matters.
- * Characters with unrelated names each stay a player of their own, so a real squad keeps its discount.
+ * Characters with unrelated names each stay a player of their own, so a real squad keeps its discount,
+ * unless they are one fleet: `fleet` links them (they moved together within minutes time and again,
+ * see {@link FLEET_OCCASIONS_MIN}) and their names are alike. Moves alone do not tell a fleet from
+ * a squad of friends that always moves as one; a name scheme does.
  */
-export function crowdPlayers(members: readonly CrowdMember[]): number {
+export function crowdPlayers(
+  members: readonly CrowdMember[],
+  fleet?: (a: number, b: number) => boolean,
+): number {
   const n = members.length;
   if (n < 2 || n > CROWD_FOLD_MAX) return n;
   const parent = members.map((_, i) => i);
@@ -717,8 +818,9 @@ export function crowdPlayers(members: readonly CrowdMember[]): number {
   };
   for (let i = 0; i < n; i++)
     for (let j = i + 1; j < n; j++) {
-      if (find(i) !== find(j) && sameSet(members[i] as CrowdMember, members[j] as CrowdMember))
-        parent[find(i)] = find(j);
+      const a = members[i] as CrowdMember;
+      const b = members[j] as CrowdMember;
+      if (find(i) !== find(j) && (sameSet(a, b) || sameFleet(a, b, fleet))) parent[find(i)] = find(j);
     }
   return new Set(members.map((_, i) => find(i))).size;
 }
@@ -744,6 +846,7 @@ const NAME_KIND: Record<NameMatch, string> = {
   part: "A shared name part",
   scheme: "The same naming scheme",
   code: "The same name with another code",
+  word: "The same name with another series word",
 };
 
 export function scoreAlt(f: AltFeatures): AltScore {
@@ -825,7 +928,7 @@ export function scoreAlt(f: AltFeatures): AltScore {
         label: "Synchronous corp moves",
         points: round(pts),
         max: SIGNAL_MAX.sync,
-        detail: `Joined ${joins}× and left ${leaves}× the same corp within 48 h, across ${corps} corporation${corps === 1 ? "" : "s"}${tight ? ` (${tight}× within minutes)` : loose ? ", never within minutes of each other" : ""}${typical > 3 ? `; usually ${typical} players moved in the same window, so a group rather than a pair` : ""}${batched ? `; ${batched + 1} of the characters moving along are one numbered set created the same day, counted as one player` : ""}${apartFactor < 1 ? "; otherwise mostly in separate corps, so friends meeting up as much as one player" : ""}`,
+        detail: `Joined ${joins}× and left ${leaves}× the same corp within 48 h, across ${corps} corporation${corps === 1 ? "" : "s"}${tight ? ` (${tight}× within minutes)` : loose ? ", never within minutes of each other" : ""}${typical > 3 ? `; usually ${typical} players moved in the same window, so a group rather than a pair` : ""}${batched ? `; ${batched + 1} of the characters moving along count as one player: a numbered set created the same day, or a fleet moving within minutes time and again` : ""}${apartFactor < 1 ? "; otherwise mostly in separate corps, so friends meeting up as much as one player" : ""}`,
       });
   }
 
@@ -987,7 +1090,7 @@ export function scoreAlt(f: AltFeatures): AltScore {
   // explanations; together they describe one player rolling and moving a set of characters, which
   // friends do not. The strongest part counts, a second one adds 10.
   // A name that is only alike (written differently, parts swapped, a single name inside a full one,
-  // short names one letter apart, one naming scheme, another code)
+  // short names one letter apart, one naming scheme, another code or series word)
   // needs the corp history to back it up: shared corps or moves, not the creation date alone.
   const strongName = n.value >= 0.9;
   const alikeName =
@@ -996,7 +1099,8 @@ export function scoreAlt(f: AltFeatures): AltScore {
     n.kind === "single" ||
     n.kind === "short" ||
     n.kind === "scheme" ||
-    n.kind === "code";
+    n.kind === "code" ||
+    n.kind === "word";
   if (n.kind && (strongName || alikeName)) {
     const moves = f.syncEvents.filter((e) => e.joinTight || e.leaveTight).length;
     const together = Boolean(f.sameCorp) || (f.career?.togetherDays ?? 0) >= 1;
