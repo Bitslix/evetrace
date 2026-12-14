@@ -43,4 +43,32 @@ describe("politeFetch", () => {
     expect(res.status).toBe(403);
     expect(hostPauseMs("plain.test")).toBe(0);
   });
+
+  it("backs off longer each time a host keeps throttling, and resets on a normal answer", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      configureHost("slow.test", 0, false, { baseMs: 120_000, maxMs: 1_800_000 });
+      let status = 429;
+      const fetchImpl = vi.fn(
+        async () => new Response("", { status, headers: { "retry-after": "5" } }),
+      ) as unknown as typeof fetch;
+      const pauses: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const err = await politeFetch("https://slow.test/x", {}, fetchImpl).catch((e) => e);
+        expect(err).toBeInstanceOf(HostThrottledError);
+        pauses.push((err as HostThrottledError).retryAfterMs);
+        vi.setSystemTime(Date.now() + hostPauseMs("slow.test") + 1); // sit the pause out
+      }
+      expect(pauses).toEqual([120_000, 240_000, 480_000, 960_000, 1_800_000, 1_800_000]);
+
+      status = 200;
+      expect((await politeFetch("https://slow.test/x", {}, fetchImpl)).status).toBe(200);
+      status = 429;
+      await expect(politeFetch("https://slow.test/x", {}, fetchImpl)).rejects.toMatchObject({
+        retryAfterMs: 120_000,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

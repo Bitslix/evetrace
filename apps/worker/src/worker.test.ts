@@ -9,13 +9,15 @@ import type { JobContext } from "./context";
 import { refreshCharacterJob } from "./jobs/character-jobs";
 import { integritySweep } from "./jobs/integrity-sweep";
 import { nameNew } from "./jobs/killmail-backfill";
+import { pruneKillmailFeed, readFeed } from "./jobs/killmail-feed";
 import { lookupNameJob } from "./jobs/lookup-name";
 import { discoverNewCharacters } from "./jobs/periodic-jobs";
 import { skillEstimate } from "./jobs/skill-estimate";
 import { JobDeferredError, type JobDefinition } from "./jobs/types";
 import { zkillStats, zkillStatsKey } from "./jobs/zkill-stats";
 import { ensureEntities } from "./lib/entities";
-import { kvSet } from "./lib/kv";
+import { configureHost } from "./lib/host-gate";
+import { kvGet, kvSet } from "./lib/kv";
 import { JobQueue } from "./queue";
 import { Runner } from "./runner";
 import { applyAffiliations, refreshCharacter, tierFor } from "./services/characters";
@@ -757,5 +759,98 @@ describe("lookup-name", () => {
     ctx.esi = { ids: async () => ok({}) } as unknown as EsiClient;
     await lookupNameJob.run({ name: "Nobody Here" }, ctx);
     expect(stored("nobody here").hits).toEqual([]);
+  });
+});
+
+describe("killmail-feed", () => {
+  // No pacing in tests; the real gate keeps R2Z2 at 10 requests/s.
+  beforeEach(() => configureHost("r2z2.zkillboard.com", 0, true));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const pkg = (seq: number) => ({
+    killmail_id: 1000 + seq,
+    hash: `h${seq}`,
+    esi: {
+      killmail_id: 1000 + seq,
+      killmail_time: "2026-12-06T19:30:00Z",
+      solar_system_id: 30000142,
+      victim: { character_id: 90000010, corporation_id: 98000010, ship_type_id: 587, damage_taken: 1 },
+      attackers: [{ character_id: 90000011, corporation_id: 98000011, final_blow: true, damage_done: 1 }],
+    },
+    zkb: { hash: `h${seq}`, totalValue: 10 },
+    sequence_id: seq,
+    uploaded_at: 1797000000 + seq,
+  });
+
+  /** R2Z2 with these sequences published and `head` in sequence.json; returns the URLs asked. */
+  const r2z2 = (published: number[], head: number) => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      if (url.endsWith("/sequence.json")) return Response.json({ sequence: head });
+      const seq = Number(url.match(/\/(\d+)\.json$/)?.[1]);
+      return published.includes(seq) ? Response.json(pkg(seq)) : new Response("", { status: 404 });
+    });
+    return urls;
+  };
+  const headCalls = (urls: string[]) => urls.filter((u) => u.endsWith("/sequence.json")).length;
+  const feedRows = () =>
+    db.$client.prepare(`select seq, package from killmail_feed order by seq`).all() as {
+      seq: number;
+      package: string;
+    }[];
+
+  it("starts at the head, keeps the raw packages and does not poll sequence.json while caught up", async () => {
+    const urls = r2z2([500, 501], 500);
+    await readFeed(db, () => {}, { runMs: 150, waitMs: 20 });
+    expect(headCalls(urls)).toBe(1); // only to find the start
+    expect(urls.filter((u) => u.endsWith("/502.json")).length).toBeGreaterThan(2); // waited, asked again
+    const rows = feedRows();
+    expect(rows.map((r) => r.seq)).toEqual([500, 501]);
+    expect(JSON.parse(rows[0]?.package ?? "{}")).toEqual(pkg(500));
+    expect(kvGet<{ seq: number }>(db, "r2z2:sequence")?.seq).toBe(502);
+    expect(db.$client.prepare(`select count(*) n from killmails`).get()).toEqual({ n: 2 });
+  });
+
+  it("asks sequence.json only after repeated misses, then skips the gap", async () => {
+    kvSet(db, "r2z2:sequence", { seq: 100 });
+    const urls = r2z2([101, 102], 102);
+    await readFeed(db, () => {}, { runMs: 400, waitMs: 5 });
+    const name = (u: string) => u.slice(u.lastIndexOf("/") + 1);
+    // Ten misses on 100, then one look at sequence.json, then 100 is skipped as a gap.
+    expect(urls.slice(0, 13).map(name)).toEqual([
+      ...Array(10).fill("100.json"),
+      "sequence.json",
+      "101.json",
+      "102.json",
+    ]);
+    // Caught up at 103: sequence.json again only after ten more misses in a row.
+    urls.forEach((u, i) => {
+      if (i > 10 && name(u) === "sequence.json")
+        expect(urls.slice(i - 10, i).map(name)).toEqual(Array(10).fill("103.json"));
+    });
+    expect(feedRows().map((r) => r.seq)).toEqual([101, 102]);
+    expect(kvGet<{ seq: number }>(db, "r2z2:sequence")?.seq).toBe(103);
+  });
+
+  it("carries the miss count across runs", async () => {
+    kvSet(db, "r2z2:sequence", { seq: 100, head: 99 });
+    const urls = r2z2([], 99);
+    await readFeed(db, () => {}, { runMs: 60, waitMs: 20 });
+    expect(headCalls(urls)).toBe(0);
+    const misses = kvGet<{ misses: number }>(db, "r2z2:sequence")?.misses ?? 0;
+    expect(misses).toBeGreaterThan(0);
+    expect(misses).toBeLessThan(10);
+  });
+
+  it("drops raw packages older than the retention", () => {
+    const now = Date.now();
+    const insert = db.$client.prepare(
+      `insert into killmail_feed (seq, received_at, package) values (?, ?, '{}')`,
+    );
+    insert.run(1, Math.floor(now / 1000) - 49 * 3600);
+    insert.run(2, Math.floor(now / 1000) - 47 * 3600);
+    expect(pruneKillmailFeed(db, now)).toBe(1);
+    expect(feedRows().map((r) => r.seq)).toEqual([2]);
   });
 });

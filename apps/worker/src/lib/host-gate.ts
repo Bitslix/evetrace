@@ -12,6 +12,10 @@ import { sleep } from "./util";
  *   We stay at 10/s, the pace zKillboard's own example uses.
  * - zkillboard.com/api: no number given; "avoid request bursts". We keep 1 request per 1.1 s.
  * - forums.eveonline.com (Discourse): one page every 1.5 s.
+ *
+ * Hosts configured with a backoff pause longer each time they throttle us in a row (2 min, 4, 8 …
+ * up to 30 min for zKillboard), so a host that keeps refusing is not asked again every minute.
+ * Any answer that is not a throttle resets the count. A ban (403) always pauses at least an hour.
  */
 
 export class HostThrottledError extends Error {
@@ -23,10 +27,19 @@ export class HostThrottledError extends Error {
   }
 }
 
+export interface Backoff {
+  /** Pause after the first throttle in a row; doubles with each further one. */
+  baseMs: number;
+  maxMs: number;
+}
+
 interface Gate {
   minIntervalMs: number;
   /** A 403 from this host means a ban rather than a missing page. */
   banOn403: boolean;
+  backoff: Backoff | undefined;
+  /** Throttle answers in a row (reset by any other answer). */
+  strikes: number;
   /** When the last request actually went out. */
   last: number;
   pausedUntil: number;
@@ -35,9 +48,11 @@ interface Gate {
   queued: number;
 }
 
-const newGate = (minIntervalMs: number, banOn403: boolean): Gate => ({
+const newGate = (minIntervalMs: number, banOn403: boolean, backoff?: Backoff): Gate => ({
   minIntervalMs,
   banOn403,
+  backoff,
+  strikes: 0,
   last: 0,
   pausedUntil: 0,
   tail: Promise.resolve(),
@@ -46,12 +61,18 @@ const newGate = (minIntervalMs: number, banOn403: boolean): Gate => ({
 
 const gates = new Map<string, Gate>();
 
-export function configureHost(host: string, minIntervalMs: number, banOn403 = false): void {
-  gates.set(host, newGate(minIntervalMs, banOn403));
+export function configureHost(
+  host: string,
+  minIntervalMs: number,
+  banOn403 = false,
+  backoff?: Backoff,
+): void {
+  gates.set(host, newGate(minIntervalMs, banOn403, backoff));
 }
 
-configureHost("r2z2.zkillboard.com", 100, true);
-configureHost("zkillboard.com", 1100, true);
+const ZKB_BACKOFF: Backoff = { baseMs: 2 * 60_000, maxMs: 30 * 60_000 };
+configureHost("r2z2.zkillboard.com", 100, true, ZKB_BACKOFF);
+configureHost("zkillboard.com", 1100, true, ZKB_BACKOFF);
 configureHost("forums.eveonline.com", 1500);
 configureHost("ref-data.everef.net", 1000);
 
@@ -76,7 +97,11 @@ export function hostPauseMs(host: string): number {
   return Math.max(0, gateFor(host).pausedUntil - Date.now());
 }
 
-function pauseHost(g: Gate, host: string, ms: number): never {
+function pauseHost(g: Gate, host: string, askedMs: number): never {
+  g.strikes++;
+  const ms = g.backoff
+    ? Math.max(askedMs, Math.min(g.backoff.maxMs, g.backoff.baseMs * 2 ** (g.strikes - 1)))
+    : askedMs;
   g.pausedUntil = Math.max(g.pausedUntil, Date.now() + ms);
   throw new HostThrottledError(host, ms);
 }
@@ -132,5 +157,6 @@ export async function politeFetch(
     await res.body?.cancel().catch(() => {});
     pauseHost(g, host, BAN_PAUSE_MS);
   }
+  g.strikes = 0;
   return res;
 }

@@ -17,6 +17,7 @@ export interface R2Z2Package {
   esi: EsiKillmail;
   zkb: ZkbMeta & { attackerCount?: number };
   sequence_id: number;
+  uploaded_at?: number;
 }
 
 /**
