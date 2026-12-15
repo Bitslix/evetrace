@@ -1,4 +1,9 @@
-import { ACTIVITY_COLUMN, ACTIVITY_PRECOMPUTE_MIN_ROWS, activityProfileKey } from "@evetrace/analysis";
+import {
+  ACTIVITY_COLUMN,
+  ACTIVITY_PRECOMPUTE_MIN_ROWS,
+  activityProfileKey,
+  activityStateKey,
+} from "@evetrace/analysis";
 import { computePool } from "../compute/pool";
 import { kvSet } from "../lib/kv";
 import { nowSec } from "../lib/util";
@@ -23,11 +28,14 @@ export const activityProfile = defineJob<{ kind: GroupKind; id: number }>({
   async run({ kind, id }, { db, log }) {
     if (!(kind in ACTIVITY_COLUMN) || !Number.isSafeInteger(id)) return log(`[activity-profile] bad payload`);
     const started = performance.now();
-    // On a compute thread: up to ~15 s of synchronous reads must not stall the worker's loop.
-    const data = await computePool(db).run({ task: "activity-profile", kind, id });
+    // On a compute thread: up to ~15 s of synchronous reads must not stall the worker's loop. It
+    // counts on from the stored sums: only the participant rows since the last run are read.
+    const { data, state, mode, read } = await computePool(db).run({ task: "activity-profile", kind, id });
+    // Unchanged: the stored sums still hold (their rowid mark only moves on with the next new row).
+    if (mode !== "unchanged") kvSet(db, activityStateKey(kind, id), state);
     kvSet(db, activityProfileKey(kind, id), { at: nowSec(), data });
     log(
-      `[activity-profile] ${kind} ${id}: ${data.totals.kills + data.totals.losses} killmails in ${Math.round(performance.now() - started)} ms`,
+      `[activity-profile] ${kind} ${id}: ${data.totals.kills + data.totals.losses} killmails (${mode}, ${read} rows read) in ${Math.round(performance.now() - started)} ms`,
     );
   },
 });
