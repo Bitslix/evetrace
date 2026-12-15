@@ -10,6 +10,12 @@
 #
 #   scripts/backup-db.sh                    # from anywhere; paths are relative to the checkout
 #   BACKUP_KEEP=3 scripts/backup-db.sh      # keep three instead of two
+#   BACKUP_DIR=/mnt/offsite/evetrace scripts/backup-db.sh   # write the backups somewhere else
+#
+# Offsite: point BACKUP_DIR at mounted remote storage (an SMB/CIFS share, a storage box, NFS).
+# Only the compressed backup goes there; the uncompressed copy stays next to the database on the
+# local disk. Keep the live database itself on the local disk: SQLite's WAL mode does not work on
+# network file systems.
 #
 # Cron (as root, see README "Database and backups"):
 #   0 0 * * * root /opt/evetrace/scripts/backup-db.sh >> /var/log/evetrace-backup.log 2>&1
@@ -69,9 +75,6 @@ low zstd -q -t "$BACKUP_DIR/$NAME.zst.part" || fail "the compressed backup does 
 mv "$BACKUP_DIR/$NAME.zst.part" "$BACKUP_DIR/$NAME.zst"
 chmod 600 "$BACKUP_DIR/$NAME.zst"
 log "wrote $BACKUP_DIR/$NAME.zst ($(du -h "$BACKUP_DIR/$NAME.zst" | cut -f1))"
-
-# Offsite copy: not set up yet. Once the storage is known, copy "$BACKUP_DIR/$NAME.zst" there
-# here, and fail the run if that fails, so the log shows it.
 
 # Keep the newest $KEEP, delete the rest.
 ls -1t "$BACKUP_DIR"/evetrace-*.db.zst 2>/dev/null | tail -n +$((KEEP + 1)) | while IFS= read -r old; do

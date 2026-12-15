@@ -293,6 +293,19 @@ echo '0 0 * * * root /opt/evetrace/scripts/backup-db.sh >> /var/log/evetrace-bac
   > /etc/cron.d/evetrace-backup
 ```
 
+**Offsite backups:** `BACKUP_DIR` sends the backups somewhere other than `backups/`, for example to remote
+storage mounted on the host (an SMB/CIFS share, a storage box, NFS). Only the compressed file goes there; the
+uncompressed copy is still made next to the database, so the free space it needs stays on the local disk. The
+database itself must stay local (see above). Skipping the run while the mount is missing keeps the script from
+writing into the empty mount point:
+
+```bash
+echo '0 0 * * * root mountpoint -q /mnt/offsite && BACKUP_DIR=/mnt/offsite/evetrace /opt/evetrace/scripts/backup-db.sh >> /var/log/evetrace-backup.log 2>&1' \
+  > /etc/cron.d/evetrace-backup
+```
+
+Restore from there the same way, with the path of the offsite file.
+
 To restore:
 
 ```bash
