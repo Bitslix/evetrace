@@ -2,12 +2,7 @@
 
 import { SquareIcon, SquareRoundCornerIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-
-/** localStorage key; read before first paint by CORNERS_SCRIPT so rounded corners never flash square. */
-const KEY = "corners";
-
-/** Inline in <head>: applies a saved "rounded" choice before the page paints. */
-export const CORNERS_SCRIPT = `try{if(localStorage.getItem("${KEY}")==="rounded")document.documentElement.dataset.corners="rounded"}catch(e){}`;
+import { CORNERS_KEY as KEY } from "@/lib/head-scripts";
 
 /**
  * Square corners by default; one click rounds cards, buttons and tabs (globals.css sets --radius,
