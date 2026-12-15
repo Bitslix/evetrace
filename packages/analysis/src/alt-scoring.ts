@@ -955,6 +955,47 @@ export function altScoring(db: SqlReader) {
     };
   }
 
+  /**
+   * What {@link corpAltClusters} reads about the members it scores, as one string: who they are (the
+   * same 300, in the same order), their profiles (names, birthdays, first corp, killmail hours),
+   * the kills they share, their own corp histories, and which of their current stints are still
+   * younger than {@link BRIEF} (counted against the clock, so the flag turns over on its own). The
+   * same string means the same clusters, except for what it leaves out: other characters' moves in
+   * the members' old corps (crowd sizes) and how common a name part has become. A few hundred
+   * milliseconds against seconds to minutes for the clusters.
+   */
+  function corpAltFingerprint(corpId: number, now = nowSec()): string {
+    const members = all<{ id: number }>(
+      `select id from characters where corporation_id = ? and is_biomassed = 0 and name is not null
+     order by last_employment_change desc limit 300`,
+      corpId,
+    ).map((r) => r.id);
+    if (members.length < 2) return JSON.stringify({ members });
+    const byId = [...members].sort((a, b) => a - b);
+    const profiles = loadProfiles(members);
+    return JSON.stringify({
+      members,
+      profiles: byId.map((id) => profiles.get(id) ?? null),
+      pairs: all<{ a: number; b: number; n: number }>(
+        `select char_a a, char_b b, shared_kills n from copilot_pairs
+         where char_a in (${list(members)}) and char_b in (${list(members)}) order by a, b`,
+        ...members,
+        ...members,
+      ),
+      history: all<{ id: number; n: number; r: number; ended: number; last: number | null }>(
+        `select character_id id, count(*) n, max(record_id) r, count(end_date) ended, max(end_date) last
+         from char_corp_history where character_id in (${list(members)}) group by character_id order by id`,
+        ...members,
+      ),
+      fresh: all<{ id: number }>(
+        `select character_id id from char_corp_history
+         where character_id in (${list(members)}) and end_date is null and start_date > ? order by id`,
+        ...members,
+        now - BRIEF,
+      ).map((r) => r.id),
+    });
+  }
+
   return {
     loadProfiles,
     syncEvents,
@@ -965,6 +1006,7 @@ export function altScoring(db: SqlReader) {
     linkedAlts,
     scorePairs,
     corpAltClusters,
+    corpAltFingerprint,
   };
 }
 
@@ -989,6 +1031,24 @@ export const altScoringKey = (kind: AltScoringKind, id: number) => `alts:${kind}
 
 /** A stored result older than this is still shown, while the worker is asked for a fresh one. */
 export const ALT_SCORING_REFRESH_S = 6 * 3600;
+
+/**
+ * A corporation's stored clusters are kept, not scored again, while {@link corpAltFingerprint}
+ * reads the same; but scored again at least this often, for what the fingerprint leaves out.
+ */
+export const CORP_ALTS_REUSE_MAX_S = 3 * 86_400;
+
+/**
+ * kv_cache value under {@link altScoringKey}: `at` is when it was last confirmed (the web app asks
+ * for a fresh one when it is old), `computedAt` when it was last scored. Corporations also keep
+ * the hash of their fingerprint.
+ */
+export interface StoredAlts<T> {
+  at: number;
+  data: T;
+  computedAt?: number;
+  fingerprint?: string;
+}
 
 /**
  * Corporations with at most this many tracked current members are scored on a visit: a few

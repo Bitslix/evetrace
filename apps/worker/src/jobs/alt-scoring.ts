@@ -1,4 +1,4 @@
-import { type AltScoringKind, altScoringKey } from "@evetrace/analysis";
+import { type AltScoringKind, altScoringKey, type StoredAlts } from "@evetrace/analysis";
 import { NPC_CORP_MAX_ID } from "@evetrace/shared";
 import { computePool } from "../compute/pool";
 import type { JobContext } from "../context";
@@ -13,12 +13,25 @@ async function score({ kind, id }: Payload, { db, log }: JobContext, tag: string
   if ((kind !== "character" && kind !== "corporation") || !Number.isSafeInteger(id))
     return log(`[${tag}] bad payload`);
   const started = performance.now();
-  // On a compute thread: seconds of synchronous reads must not stall the worker's loop.
-  const data = await computePool(db).run({ task: "alt-scoring", kind, id });
-  kvSet(db, altScoringKey(kind, id), { at: nowSec(), data });
+  // On a compute thread: seconds of synchronous reads must not stall the worker's loop. A
+  // corporation whose members read the same as last time keeps its clusters (see corpAltFingerprint).
+  const { data, computedAt, fingerprint, reused } = await computePool(db).run({
+    task: "alt-scoring",
+    kind,
+    id,
+  });
+  const stored: StoredAlts<typeof data> = {
+    at: nowSec(),
+    data,
+    computedAt,
+    ...(fingerprint ? { fingerprint } : {}),
+  };
+  kvSet(db, altScoringKey(kind, id), stored);
   const ms = Math.round(performance.now() - started);
   if ("clusters" in data)
-    log(`[${tag}] corporation ${id}: ${data.clusters.length} clusters among ${data.analysed} in ${ms} ms`);
+    log(
+      `[${tag}] corporation ${id}: ${data.clusters.length} clusters among ${data.analysed}${reused ? " (kept: members unchanged)" : ""} in ${ms} ms`,
+    );
   else
     log(
       `[${tag}] character ${id}: ${data.candidates.length} candidates, ${data.linked.length} linked in ${ms} ms`,
